@@ -87,10 +87,13 @@ class SettingsPage(ScrollPage):
         export.clicked.connect(self._export)
         import_btn = button("导入备份", "")
         import_btn.clicked.connect(self._import)
+        csv_btn = button("导出 CSV", "soft")
+        csv_btn.clicked.connect(self._export_csv)
         clear = button("清空全部数据", "danger")
         clear.clicked.connect(self._clear)
         row.addWidget(export)
         row.addWidget(import_btn)
+        row.addWidget(csv_btn)
         row.addStretch(1)
         row.addWidget(clear)
         card.layout.addLayout(row)
@@ -172,7 +175,7 @@ class SettingsPage(ScrollPage):
             label(
                 "· 人脸照片、场地照片与全部训练数据只保存在本机 SQLite 与本地图片目录。\n"
                 "· 应用不会联网上传任何内容；导出与导入都由你手动选择文件。\n"
-                "· 导出备份包含文字与照片路径，迁移到新设备时请一并复制图片目录。",
+                "· 导出备份（JSON）会把照片内嵌进文件，单个文件即可完整迁移到新设备，或导入手机端。",
                 "muted",
                 wrap=True,
             )
@@ -202,6 +205,19 @@ class SettingsPage(ScrollPage):
             QMessageBox.warning(self, "导出失败", str(exc))
             return
         self.status_label.setText(f"已导出到 {path}")
+        self.status_label.setStyleSheet("color:#2E9E6B; font-size:12px;")
+
+    def _export_csv(self):
+        default = str(Path.home() / f"memtrace-items-{datetime.now():%Y%m%d-%H%M}.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "导出 CSV 表格", default, "CSV (*.csv)")
+        if not path:
+            return
+        try:
+            self.service.export_csv(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "导出失败", str(exc))
+            return
+        self.status_label.setText(f"CSV 已导出到 {path}")
         self.status_label.setStyleSheet("color:#2E9E6B; font-size:12px;")
 
     def _import(self):

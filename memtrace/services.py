@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import csv
 import json
+import mimetypes
 import random
 import shutil
 import uuid
@@ -799,57 +802,273 @@ class Service:
     # ------------------------------------------------------------------
     # 备份
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # 照片 <-> base64 data URL（让备份自包含，可跨设备 / 跨端互导）
+    # ------------------------------------------------------------------
+    def _photo_to_data_url(self, path: str) -> str:
+        if not path:
+            return ""
+        p = Path(path)
+        if not p.is_absolute():
+            p = self.db.home / p
+        if not p.exists() or not p.is_file():
+            return ""
+        mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
+        return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode('ascii')}"
+
+    def _data_url_to_photo(self, value: str) -> str:
+        """把 base64 data URL 落盘到 photos 目录，返回存储路径；非 data URL 原样返回。"""
+        if not isinstance(value, str) or not value.startswith("data:"):
+            return value or ""
+        try:
+            header, b64 = value.split(",", 1)
+            mime = header.split(";")[0].split(":", 1)[1]
+            ext = mimetypes.guess_extension(mime) or ".jpg"
+            if ext == ".jpe":
+                ext = ".jpg"
+            name = f"{uuid.uuid4().hex}{ext}"
+            dest = self.db.home / "photos" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(base64.b64decode(b64))
+            return str(dest)
+        except Exception:
+            return ""
+
+    # ------------------------------------------------------------------
+    # 备份（统一格式，手机端 / 桌面端可互导）
+    # ------------------------------------------------------------------
     def export_data(self) -> dict:
-        tables = ["items", "peg_groups", "pegs", "reviews", "recodes", "settings", "course_progress"]
-        data = {
+        items = []
+        for row in self.db.q("SELECT * FROM items"):
+            item = self._item_from_row(row)
+            details = item.get("details") or {}
+            photos = details.get("photos")
+            if isinstance(photos, list):
+                embedded = []
+                for ph in photos:
+                    url = self._photo_to_data_url(ph) if isinstance(ph, str) else ""
+                    embedded.append(url or ph)
+                details["photos"] = embedded
+            item["details"] = details
+            item.setdefault("summary", "")
+            items.append(item)
+
+        pegs = []
+        for row in self.db.q("SELECT * FROM pegs"):
+            peg = dict(row)
+            if peg.get("photo_path"):
+                data_url = self._photo_to_data_url(peg["photo_path"])
+                if data_url:
+                    peg["photo_data"] = data_url
+                peg["photo_path"] = ""
+            pegs.append(peg)
+
+        settings = {r["key"]: r["value"] for r in self.db.q("SELECT key, value FROM settings")}
+        courses = [r["course_id"] for r in self.db.q("SELECT course_id FROM course_progress")]
+        profile_row = self.db.one("SELECT * FROM profile WHERE id = 1")
+
+        return {
             "app": "MemTrace",
-            "version": 1,
+            "format": "memtrace-json",
+            "format_version": 2,
+            "exported_from": "desktop",
             "exported_at": now_iso(),
-            "profile": self.db.one("SELECT * FROM profile WHERE id = 1") and dict(
-                self.db.one("SELECT * FROM profile WHERE id = 1")
-            ),
+            "version": 1,
+            "items": items,
+            "pegGroups": [dict(r) for r in self.db.q("SELECT * FROM peg_groups")],
+            "pegs": pegs,
+            "reviews": [dict(r) for r in self.db.q("SELECT * FROM reviews")],
+            "recodes": [dict(r) for r in self.db.q("SELECT * FROM recodes")],
+            "courses": courses,
+            "settings": settings,
+            "profile": dict(profile_row) if profile_row else None,
         }
-        for table in tables:
-            data[table] = [dict(r) for r in self.db.q(f"SELECT * FROM {table}")]
-        return data
 
     def export_to_file(self, path: str) -> None:
         Path(path).write_text(json.dumps(self.export_data(), ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def export_csv(self, path: str) -> None:
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.writer(f)
+            writer.writerow(["类型", "标题", "线索", "队列", "状态", "到期时间", "创建时间", "详情"])
+            for item in self.list_items():
+                details = item.get("details") or {}
+                parts = []
+                for key, value in details.items():
+                    if key == "photos":
+                        continue
+                    if value in ("", None):
+                        continue
+                    text = "；".join(value) if isinstance(value, list) else str(value)
+                    parts.append(f"{key}:{text}")
+                writer.writerow([
+                    content.TYPES.get(item.get("type"), {}).get("label", item.get("type", "")),
+                    item.get("title", ""),
+                    "；".join(item.get("clues") or []),
+                    item.get("queue", ""),
+                    item.get("status", ""),
+                    item.get("due_at") or "",
+                    item.get("created_at") or "",
+                    " | ".join(parts),
+                ])
 
     def import_from_file(self, path: str) -> tuple[bool, str]:
         try:
             payload = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             return False, f"无法读取文件：{exc}"
-        if payload.get("app") != "MemTrace" or "items" not in payload:
-            return False, "这不是有效的忆迹备份文件"
-        self._replace_all(payload)
-        return True, "导入完成"
+        if not isinstance(payload, dict):
+            return False, "不是有效的忆迹备份文件"
+        # 兼容旧版手机备份（直接是 data 对象）和新版统一格式
+        src = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        if not isinstance(src.get("items"), list):
+            return False, "这不是有效的忆迹备份文件（缺少 items）"
+        try:
+            counts = self._replace_all(src)
+        except Exception as exc:
+            return False, f"导入失败：{exc}"
+        return True, (
+            f"导入完成：{counts['items']} 条条目、{counts['peg_groups']} 组桩、"
+            f"{counts['pegs']} 个桩点、{counts['reviews']} 条训练记录"
+        )
 
-    def _replace_all(self, payload: dict) -> None:
+    def _replace_all(self, src: dict) -> dict:
         tables = ["items", "peg_groups", "pegs", "reviews", "recodes", "sessions", "course_progress", "settings", "profile"]
         for table in tables:
             self.db.execute(f"DELETE FROM {table}")
+        from .db import DEFAULT_SETTINGS
+        for key, value in DEFAULT_SETTINGS.items():
+            self.db.execute("INSERT INTO settings(key, value) VALUES (?, ?)", (key, value))
+
+        counts = {"items": 0, "peg_groups": 0, "pegs": 0, "reviews": 0, "recodes": 0}
+        now = now_iso()
         self.db.conn.execute("BEGIN")
         try:
-            for table in ["items", "peg_groups", "pegs", "reviews", "recodes", "course_progress", "settings"]:
-                rows = payload.get(table) or []
-                for row in rows:
-                    cols = list(row.keys())
-                    self.db.conn.execute(
-                        f"INSERT INTO {table}({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})",
-                        tuple(row[c] for c in cols),
-                    )
-            profile = payload.get("profile")
-            if profile:
+            for g in (src.get("pegGroups") or src.get("peg_groups") or []):
+                if not isinstance(g, dict):
+                    continue
                 self.db.conn.execute(
-                    "INSERT INTO profile(id, name, baseline_json, created_at) VALUES (1, ?, ?, ?)",
-                    (profile.get("name", "我"), profile.get("baseline_json", "{}"), profile.get("created_at", now_iso())),
+                    "INSERT INTO peg_groups(id, kind, name, description, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (g.get("id"), g.get("kind", "scene"), g.get("name", "未命名"), g.get("description", ""), g.get("created_at", now)),
+                )
+                counts["peg_groups"] += 1
+
+            for p in src.get("pegs") or []:
+                if not isinstance(p, dict):
+                    continue
+                photo_path = ""
+                if p.get("photo_data"):
+                    photo_path = self._data_url_to_photo(p["photo_data"])
+                elif p.get("photo_path"):
+                    photo_path = self._data_url_to_photo(p["photo_path"]) or p["photo_path"]
+                self.db.conn.execute(
+                    "INSERT INTO pegs(id, group_id, sort_index, label, description, photo_path) VALUES (?, ?, ?, ?, ?, ?)",
+                    (p.get("id"), p.get("group_id"), p.get("sort_index", 0), p.get("label", ""), p.get("description", ""), photo_path),
+                )
+                counts["pegs"] += 1
+
+            for it in src.get("items") or []:
+                if not isinstance(it, dict):
+                    continue
+                details = it.get("details") if isinstance(it.get("details"), dict) else {}
+                photos = details.get("photos")
+                if isinstance(photos, list):
+                    stored = []
+                    for ph in photos:
+                        if not isinstance(ph, str) or not ph:
+                            continue
+                        if ph.startswith("data:"):
+                            out = self._data_url_to_photo(ph)
+                            if out:
+                                stored.append(out)
+                        else:
+                            stored.append(ph)
+                    details["photos"] = stored
+                clues = it.get("clues") if isinstance(it.get("clues"), list) else []
+                self.db.conn.execute(
+                    """INSERT INTO items(id, type, title, summary, details_json, clues_json, question,
+                       peg_group_id, peg_id, queue, status, due_at, interval_days, ease, reps,
+                       lapses, short_rounds, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        it.get("id"), it.get("type", "number"), it.get("title", "未命名"), it.get("summary", ""),
+                        dumps(details), dumps(clues), it.get("question", ""),
+                        it.get("peg_group_id"), it.get("peg_id"),
+                        it.get("queue", "long"), it.get("status", "training"), it.get("due_at"),
+                        it.get("interval_days", 0), it.get("ease", 2.5), it.get("reps", 0),
+                        it.get("lapses", 0), it.get("short_rounds", 0),
+                        it.get("created_at", now), it.get("updated_at", now),
+                    ),
+                )
+                counts["items"] += 1
+
+            for rv in src.get("reviews") or []:
+                if not isinstance(rv, dict):
+                    continue
+                self.db.conn.execute(
+                    "INSERT INTO reviews(id, item_id, ts, mode, rating, answer_text, clue_used, error_tag, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        rv.get("id"), rv.get("item_id"), rv.get("ts", rv.get("created_at", now)),
+                        rv.get("mode", rv.get("type", "daily")), rv.get("rating", "pass"),
+                        rv.get("answer_text", ""), rv.get("clue_used", ""),
+                        rv.get("error_tag", ""), rv.get("seconds", 0),
+                    ),
+                )
+                counts["reviews"] += 1
+
+            for rc in src.get("recodes") or []:
+                if not isinstance(rc, dict):
+                    continue
+                self.db.conn.execute(
+                    "INSERT INTO recodes(id, item_id, review_id, ts, q1, q2, q3, action, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        rc.get("id"), rc.get("item_id"), rc.get("review_id"),
+                        rc.get("ts", rc.get("created_at", now)),
+                        rc.get("q1", ""), rc.get("q2", ""), rc.get("q3", ""),
+                        rc.get("action", "recode"), dumps(rc.get("snapshot_json") or {}),
+                    ),
+                )
+                counts["recodes"] += 1
+
+            courses = src.get("courses")
+            if isinstance(courses, list):
+                for cid in courses:
+                    if isinstance(cid, str):
+                        self.db.conn.execute(
+                            "INSERT OR IGNORE INTO course_progress(course_id, completed_at) VALUES (?, ?)", (cid, now),
+                        )
+            else:
+                for c in src.get("course_progress") or []:
+                    if isinstance(c, dict) and c.get("course_id"):
+                        self.db.conn.execute(
+                            "INSERT OR IGNORE INTO course_progress(course_id, completed_at) VALUES (?, ?)",
+                            (c.get("course_id"), c.get("completed_at", now)),
+                        )
+
+            settings = src.get("settings")
+            if isinstance(settings, dict):
+                for key, value in settings.items():
+                    self.db.conn.execute(
+                        "INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)", (str(key), str(value)),
+                    )
+            elif isinstance(settings, list):
+                for s in settings:
+                    if isinstance(s, dict) and s.get("key") is not None:
+                        self.db.conn.execute(
+                            "INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)", (str(s["key"]), str(s.get("value", ""))),
+                        )
+
+            profile = src.get("profile")
+            if isinstance(profile, dict):
+                self.db.conn.execute(
+                    "INSERT OR REPLACE INTO profile(id, name, baseline_json, created_at) VALUES (1, ?, ?, ?)",
+                    (profile.get("name", "我"), dumps(profile.get("baseline_json") or {}), profile.get("created_at", now)),
                 )
             self.db.conn.commit()
         except Exception:
             self.db.conn.rollback()
             raise
+        return counts
 
     def clear_all(self) -> None:
         for table in ["items", "peg_groups", "pegs", "reviews", "recodes", "sessions", "course_progress", "settings", "profile"]:

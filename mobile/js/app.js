@@ -1090,9 +1090,11 @@
 
     html += '<div class="section-title">数据</div><div class="list">' +
       '<button class="list-row" data-action="export-data"><div class="grow"><div class="title">导出备份</div>' +
-      '<div class="meta">下载 JSON，可留档或换机迁移</div></div><span class="pill">导出</span></button>' +
+      '<div class="meta">JSON 格式，含照片与训练记录，可换机或导入桌面端</div></div><span class="pill">导出</span></button>' +
       '<button class="list-row" data-action="import-data"><div class="grow"><div class="title">导入备份</div>' +
-      '<div class="meta">从 JSON 文件恢复，会覆盖当前数据</div></div><span class="pill">导入</span></button>' +
+      '<div class="meta">从 JSON 恢复（手机或桌面端备份均可），会覆盖当前数据</div></div><span class="pill">导入</span></button>' +
+      '<button class="list-row" data-action="export-csv"><div class="grow"><div class="title">导出 CSV 表格</div>' +
+      '<div class="meta">所有条目导出为表格，可用 Excel / WPS 查看、筛选、打印</div></div><span class="pill">CSV</span></button>' +
       '<button class="list-row" data-action="seed-demo"><div class="grow"><div class="title">载入示例数据</div>' +
       '<div class="meta">覆盖当前数据，用于体验完整流程</div></div><span class="pill">示例</span></button>' +
       '<button class="list-row" data-action="clear-data"><div class="grow"><div class="title" style="color:var(--bad)">清空所有数据</div>' +
@@ -1102,7 +1104,7 @@
       "</div>";
 
     html += '<div class="section-title">关于</div><div class="card">' +
-      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.2</span></div>' +
+      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.3</span></div>' +
       '<div class="kv"><span>训练原则</span><span class="v">先回忆，后看答案</span></div>' +
       "</div>" +
       '<div class="tiny mt12">本应用所有数据保存在手机浏览器的本地存储中。清除浏览器数据会导致记录丢失，建议定期导出备份。</div>';
@@ -1889,11 +1891,16 @@
           const reader = new FileReader();
           reader.onload = function () {
             try {
-              MT.Store.importJson(String(reader.result));
+              const summary = MT.Store.importJson(String(reader.result));
               UI.draft = null;
               UI.detailId = null;
               goHome();
-              toast("导入成功");
+              toast(
+                "导入成功：" +
+                  summary.items + " 条 / " +
+                  summary.pegGroups + " 组桩 / " +
+                  summary.reviews + " 条记录"
+              );
             } catch (err) {
               toast("导入失败：文件格式不正确");
             }
@@ -1901,6 +1908,24 @@
           reader.readAsText(file);
         };
         input.click();
+        break;
+      }
+      case "export-csv": {
+        try {
+          const blob = new Blob([MT.Store.exportCsv()], { type: "text/csv;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          const stamp = new Date().toISOString().slice(0, 10);
+          a.href = url;
+          a.download = "memtrace-items-" + stamp + ".csv";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          toast("CSV 已导出");
+        } catch (err) {
+          toast("导出失败");
+        }
         break;
       }
       case "exit-training": {

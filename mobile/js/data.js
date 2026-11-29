@@ -555,17 +555,148 @@
       this.save();
     },
 
+    // 统一备份格式（桌面端/手机端可互导；照片以 base64 data URL 内嵌）
     exportJson() {
-      return JSON.stringify(this.data, null, 2);
+      const data = this.data;
+      return JSON.stringify(
+        {
+          app: "MemTrace",
+          format: "memtrace-json",
+          format_version: 2,
+          exported_from: "mobile",
+          exported_at: new Date().toISOString(),
+          version: 1,
+          items: data.items.map(function (it) {
+            return Object.assign({ summary: "" }, it);
+          }),
+          pegGroups: data.pegGroups,
+          pegs: data.pegs,
+          reviews: data.reviews,
+          recodes: data.recodes.map(function (r) {
+            return Object.assign({}, r);
+          }),
+          courses: data.courses,
+          settings: data.settings,
+        },
+        null,
+        2
+      );
     },
 
     importJson(text) {
       const parsed = JSON.parse(text);
-      if (!parsed || !Array.isArray(parsed.items)) {
+      if (!parsed || typeof parsed !== "object") {
         throw new Error("文件格式不正确");
       }
-      this.data = this.normalize(parsed);
+      // 兼容旧版手机备份（直接是 data 对象）和桌面端导出（统一格式）
+      const src = parsed.data && Array.isArray(parsed.data.items) ? parsed.data : parsed;
+      const items = Array.isArray(src.items) ? src.items : null;
+      if (!items) {
+        throw new Error("文件格式不正确：缺少 items");
+      }
+
+      const pegGroups = Array.isArray(src.pegGroups) ? src.pegGroups : Array.isArray(src.peg_groups) ? src.peg_groups : [];
+      const pegs = Array.isArray(src.pegs) ? src.pegs : [];
+      const reviews = Array.isArray(src.reviews) ? src.reviews : [];
+      const recodes = (Array.isArray(src.recodes) ? src.recodes : []).map(function (r) {
+        const out = Object.assign({}, r);
+        if (!out.created_at && out.ts) out.created_at = out.ts;
+        if (!out.ts && out.created_at) out.ts = out.created_at;
+        return out;
+      });
+
+      let courses = src.courses;
+      if (!Array.isArray(courses)) {
+        const cp = src.course_progress;
+        courses = Array.isArray(cp)
+          ? cp.map(function (c) {
+              return c && c.course_id != null ? c.course_id : null;
+            }).filter(Boolean)
+          : [];
+      } else {
+        courses = courses.filter(function (c) {
+          return typeof c === "string";
+        });
+      }
+
+      let settings = src.settings;
+      if (Array.isArray(settings)) {
+        const obj = {};
+        settings.forEach(function (s) {
+          if (s && s.key != null) obj[String(s.key)] = s.value;
+        });
+        settings = obj;
+      } else if (!settings || typeof settings !== "object") {
+        settings = {};
+      }
+
+      // 规范化条目：photos 必须是字符串数组（data URL 可直接显示；本地路径在浏览器里不显示但不报错）
+      const normItems = items.map(function (it) {
+        const out = Object.assign({}, it);
+        if (out.details && typeof out.details === "object") {
+          if (!Array.isArray(out.details.photos)) {
+            if (typeof out.details.photos === "string" && out.details.photos) {
+              out.details.photos = [out.details.photos];
+            } else {
+              out.details.photos = [];
+            }
+          }
+        }
+        return out;
+      });
+
+      const maxId = normItems.reduce(function (max, it) {
+        return Math.max(max, Number(it.id) || 0);
+      }, 0);
+
+      this.data = this.normalize({
+        items: normItems,
+        reviews: reviews,
+        recodes: recodes,
+        pegGroups: pegGroups,
+        pegs: pegs,
+        courses: courses,
+        settings: settings,
+        nextId: maxId + 1,
+      });
       this.save();
+      return {
+        items: this.data.items.length,
+        reviews: this.data.reviews.length,
+        pegGroups: this.data.pegGroups.length,
+        courses: this.data.courses.length,
+      };
+    },
+
+    exportCsv() {
+      function csvCell(value) {
+        const s = String(value == null ? "" : value).replace(/"/g, '""');
+        return /[",\n\r]/.test(s) ? '"' + s + '"' : s;
+      }
+      const rows = [["类型", "标题", "线索", "队列", "状态", "到期时间", "创建时间", "详情"]];
+      this.data.items.forEach(function (it) {
+        const t = TYPES[it.type];
+        const label = (t && t.label) || it.type;
+        const details = it.details && typeof it.details === "object" ? it.details : {};
+        const parts = [];
+        Object.keys(details).forEach(function (k) {
+          if (k === "photos") return;
+          const v = details[k];
+          if (v === "" || v == null) return;
+          parts.push(k + ":" + (Array.isArray(v) ? v.join("；") : v));
+        });
+        rows.push([
+          label,
+          it.title || "",
+          (it.clues || []).join("；"),
+          it.queue || "",
+          it.status || "",
+          it.due_at || "",
+          it.created_at || "",
+          parts.join(" | "),
+        ]);
+      });
+      return "\uFEFF" + rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n");
     },
   };
 
