@@ -1,4 +1,4 @@
-const CACHE = "memtrace-mobile-v1";
+const CACHE = "memtrace-mobile-v2";
 const ASSETS = [
   "./",
   "./index.html",

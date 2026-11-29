@@ -126,6 +126,196 @@
 
   const RATING_LABELS = { pass: "顺利提取", fuzzy: "模糊提取", fail: "提取失败" };
 
+  const COURSES = [
+    {
+      id: "testing-effect",
+      no: "01",
+      title: "测试效应：为什么重读没用",
+      duration: "5 分钟",
+      tag: "记忆原理",
+      summary: "反复阅读带来的是“熟悉感”，不是“可提取”。真正让记忆变牢的是主动回忆。",
+      sections: [
+        {
+          heading: "熟悉感是一个陷阱",
+          paragraphs: [
+            "重读笔记时，你会觉得内容很眼熟，于是大脑误判为“我已经记住了”。但熟悉感只说明信息曾经出现过，不代表你能在需要时把它取出来。",
+            "这就是很多人“软件里记得、现场想不起来”的原因：输入很顺，输出从未被练习。",
+          ],
+          bullets: [],
+        },
+        {
+          heading: "测试效应",
+          paragraphs: [
+            "当你合上资料、强迫自己回忆一次，即使回忆得磕磕绊绊，记忆痕迹也会被显著加强。这个现象叫测试效应，也叫主动回忆效应。",
+          ],
+          bullets: [
+            "先回忆，再看答案，顺序不能反",
+            "回忆失败并不可怕，失败后的重编码才是提升发生的地方",
+            "每次只练一点点，比一次性刷完更有效",
+          ],
+        },
+      ],
+      practice: "去练一组线索闪卡",
+    },
+    {
+      id: "retrieval-cues",
+      no: "02",
+      title: "提取线索怎么搭建",
+      duration: "6 分钟",
+      tag: "核心方法",
+      summary: "线索不是提示语，而是现实里真实会先出现的那一个东西。",
+      sections: [
+        {
+          heading: "线索要来自现实",
+          paragraphs: [
+            "好线索的标准只有一个：在真实场景中，它确实会先于答案出现。看到人脸想起名字，闻到茶味想起某人，走进会议室想起上次的承诺。",
+            "“客户 A 的采购负责人”不是线索，它只是标签；对方右眉的浅疤、说话前清嗓子的习惯，才是线索。",
+          ],
+          bullets: [],
+        },
+        {
+          heading: "三条搭建原则",
+          paragraphs: [],
+          bullets: [
+            "独有：越独特越不容易和别的条目混淆",
+            "多路：至少准备 2~3 条不同角度的线索",
+            "绑定场景：把线索放进真实发生过的空间里",
+          ],
+        },
+        {
+          heading: "线索失效怎么办",
+          paragraphs: [
+            "线索失效不是记忆力差，而是线索本身不够可靠。回到复盘页，问自己：刚才靠什么回忆、为什么失败、要换哪一条线索或哪一根桩。",
+          ],
+          bullets: [],
+        },
+      ],
+      practice: "为一条人物信息搭建线索",
+    },
+    {
+      id: "episodic-time",
+      no: "03",
+      title: "情景记忆与时间线索",
+      duration: "5 分钟",
+      tag: "情景事件",
+      summary: "事件不是一串要点，而是一个有地点、有人物、有情绪的场景。",
+      sections: [
+        {
+          heading: "用场景打包事件",
+          paragraphs: [
+            "回忆会议内容时，不要试图按顺序背要点。先回到那个房间：谁坐在哪、窗外什么天气、当时谁皱了眉。场景一旦被激活，细节会跟着回来。",
+          ],
+          bullets: [],
+        },
+        {
+          heading: "时间不是钟点，而是锚点",
+          paragraphs: [
+            "“周二下午三点”很难记，“周会前我还在改报价单的那个下午”更容易提取。把时间挂在另一件确定会发生的事情上，它才成为线索。",
+          ],
+          bullets: [
+            "先记地点和在场的人，再记承诺",
+            "把承诺与后续动作绑在一起",
+            "一次会议只保留 2~3 个真正重要的要点",
+          ],
+        },
+      ],
+      practice: "练一组时间线回忆",
+    },
+    {
+      id: "loci-usage",
+      no: "04",
+      title: "地点桩的正确用法（生活版）",
+      duration: "7 分钟",
+      tag: "空间线索",
+      summary: "地点桩不是竞技记忆的道具，而是把信息放回它真实发生的地方。",
+      sections: [
+        {
+          heading: "先有真实空间，再有桩",
+          paragraphs: [
+            "生活版地点桩的原则：优先使用你反复经过的真实空间——办公室、客户厂区、通勤路线。桩点顺序固定，心理漫游时才会稳定。",
+            "不要把无关信息硬塞进同一根桩。一根桩上堆十几条无关内容，线索会互相污染，提取时全线卡壳。",
+          ],
+          bullets: [],
+        },
+        {
+          heading: "两类桩，分开用",
+          paragraphs: [],
+          bullets: [
+            "场景桩：绑定真实空间，用来放人物、事件、场地路线",
+            "序列桩：固定顺序，专门放流程步骤",
+            "一个桩组建议不超过 12 条绑定，超出就拆分",
+          ],
+        },
+        {
+          heading: "漫游时只做一件事",
+          paragraphs: [
+            "闭上眼睛，从入口开始走。每到一根桩，先回忆绑在这里的信息，再核对。不要一口气看完全部答案。",
+          ],
+          bullets: [],
+        },
+      ],
+      practice: "去漫游一组场景桩",
+    },
+    {
+      id: "procedure",
+      no: "05",
+      title: "流程记忆：理解优先于死记",
+      duration: "6 分钟",
+      tag: "程序性记忆",
+      summary: "记住“为什么这一步在这里”，比背下顺序更抗遗忘。",
+      sections: [
+        {
+          heading: "给每一步一个理由",
+          paragraphs: [
+            "流程遗忘通常发生在顺序上。如果你知道每一步的目的和前置条件，顺序就有了逻辑，而不是一串孤立的动作。",
+            "例如“先断电再拆外壳”，理由不是规定，而是安全。理解理由，顺序自然不容易颠倒。",
+          ],
+          bullets: [],
+        },
+        {
+          heading: "用序列桩固化顺序",
+          paragraphs: [
+            "把每一步放到你熟悉的一串位置上：门口、鞋柜、餐桌、窗台。心理走一遍，动作顺序就跟着走一遍。",
+          ],
+          bullets: [
+            "训练时只给起始条件，强迫自己推演",
+            "顺序错误要立刻标记，不要自我安慰“差不多”",
+            "把最易错的一步单独做成一条记忆",
+          ],
+        },
+      ],
+      practice: "推演一条流程",
+    },
+    {
+      id: "filtering",
+      no: "06",
+      title: "遗忘是正常的，学会筛选值得记忆的信息",
+      duration: "4 分钟",
+      tag: "记忆策略",
+      summary: "不是所有信息都值得进入训练队列。会筛选，才能长期坚持。",
+      sections: [
+        {
+          heading: "训练队列要克制",
+          paragraphs: [
+            "大脑不是硬盘。把所有琐事都塞进训练队列，只会让复习任务无限膨胀，最后放弃使用。",
+            "录入时先做一次判断：这条信息是长期需要、短期需要，还是只需要存档备查？只有前两类才值得投入训练。",
+          ],
+          bullets: [],
+        },
+        {
+          heading: "给信息分级",
+          paragraphs: [],
+          bullets: [
+            "长期知识库：核心客户、常用参数、固定流程",
+            "短期情景：单次会议、临时约定，几轮后自动淘汰",
+            "仅存档备查：查得到就行，不占用训练时间",
+          ],
+        },
+      ],
+      practice: "新建一条记忆，练习价值判断",
+    },
+  ];
+
   // ---------------------------------------------------------------------------
   // 本地存储
   // ---------------------------------------------------------------------------
@@ -137,6 +327,9 @@
       items: [],
       reviews: [],
       recodes: [],
+      pegGroups: [],
+      pegs: [],
+      courses: [],
       settings: { short_rounds: 3, multiplier: 1.0 },
       nextId: 1,
     };
@@ -150,6 +343,9 @@
       data.items = Array.isArray(parsed.items) ? parsed.items : [];
       data.reviews = Array.isArray(parsed.reviews) ? parsed.reviews : [];
       data.recodes = Array.isArray(parsed.recodes) ? parsed.recodes : [];
+      data.pegGroups = Array.isArray(parsed.pegGroups) ? parsed.pegGroups : [];
+      data.pegs = Array.isArray(parsed.pegs) ? parsed.pegs : [];
+      data.courses = Array.isArray(parsed.courses) ? parsed.courses : [];
       data.settings = Object.assign({ short_rounds: 3, multiplier: 1.0 }, parsed.settings || {});
       const maxId = data.items.reduce(function (max, item) {
         return Math.max(max, Number(item.id) || 0);
@@ -178,8 +374,12 @@
     save() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+        this.saveFailed = false;
+        return true;
       } catch (err) {
+        this.saveFailed = true;
         console.warn("保存本地数据失败", err);
+        return false;
       }
     },
 
@@ -210,6 +410,8 @@
         reps: 0,
         lapses: 0,
         short_rounds: 0,
+        peg_group_id: payload.peg_group_id || null,
+        peg_id: payload.peg_id || null,
         created_at: now,
         updated_at: now,
       };
@@ -229,6 +431,83 @@
     deleteItem(id) {
       this.data.items = this.data.items.filter((item) => item.id !== Number(id));
       this.save();
+    },
+
+    // ---------------------------------------------------------- 地点桩
+    groups(kind) {
+      return this.data.pegGroups.filter((group) => !kind || group.kind === kind);
+    },
+
+    getGroup(id) {
+      return this.data.pegGroups.find((group) => group.id === Number(id)) || null;
+    },
+
+    pegsFor(groupId) {
+      return this.data.pegs.filter((peg) => peg.group_id === Number(groupId));
+    },
+
+    getPeg(id) {
+      return this.data.pegs.find((peg) => peg.id === Number(id)) || null;
+    },
+
+    createGroup(kind, name, description) {
+      const group = {
+        id: this.data.nextId++,
+        kind: kind,
+        name: name,
+        description: description || "",
+        created_at: new Date().toISOString(),
+      };
+      this.data.pegGroups.push(group);
+      this.save();
+      return group;
+    },
+
+    deleteGroup(id) {
+      const gid = Number(id);
+      this.data.pegs = this.data.pegs.filter((peg) => peg.group_id !== gid);
+      this.data.pegGroups = this.data.pegGroups.filter((group) => group.id !== gid);
+      this.data.items.forEach((item) => {
+        if (item.peg_group_id === gid) {
+          item.peg_group_id = null;
+          item.peg_id = null;
+        }
+      });
+      this.save();
+    },
+
+    createPeg(groupId, label, description) {
+      const peg = {
+        id: this.data.nextId++,
+        group_id: Number(groupId),
+        label: label,
+        description: description || "",
+        created_at: new Date().toISOString(),
+      };
+      this.data.pegs.push(peg);
+      this.save();
+      return peg;
+    },
+
+    deletePeg(id) {
+      const pid = Number(id);
+      this.data.pegs = this.data.pegs.filter((peg) => peg.id !== pid);
+      this.data.items.forEach((item) => {
+        if (item.peg_id === pid) item.peg_id = null;
+      });
+      this.save();
+    },
+
+    groupBindCount(groupId) {
+      return this.data.items.filter((item) => item.peg_group_id === Number(groupId)).length;
+    },
+
+    // ---------------------------------------------------------- 微课
+    markCourse(courseId) {
+      if (this.data.courses.indexOf(courseId) === -1) {
+        this.data.courses.push(courseId);
+        this.save();
+      }
     },
 
     addReview(review) {
@@ -517,9 +796,63 @@
     ];
 
     const data = blankData();
+
+    // 地点桩示例
+    const groupDefs = [
+      { kind: "scene", name: "城东工厂 · 客户接待动线", description: "从南门到三层质检室的真实接待路线" },
+      { kind: "sequence", name: "设备排查顺序", description: "进水故障排查的固定动作顺序" },
+      { kind: "scene", name: "办公区动线", description: "前台 → 工位 → 茶水间" },
+    ];
+    const groups = groupDefs.map(function (def) {
+      const group = {
+        id: data.nextId++,
+        kind: def.kind,
+        name: def.name,
+        description: def.description,
+        created_at: now.toISOString(),
+      };
+      data.pegGroups.push(group);
+      return group;
+    });
+
+    const pegDefs = [
+      [groups[0].id, "南门门岗", "进门右手的访客登记处"],
+      [groups[0].id, "一层大厅", "蓝色导视牌前"],
+      [groups[0].id, "二层会议室", "走廊尽头左转第二间"],
+      [groups[0].id, "三层质检室", "右转第二间，门口蓝色地垫"],
+      [groups[1].id, "断电挂牌", "第一步，先断电再操作"],
+      [groups[1].id, "打开排水阀", "排空积水"],
+      [groups[1].id, "检查液位传感器", "最常见故障点"],
+      [groups[1].id, "复位试运行", "E03 复位后空载试运行"],
+      [groups[2].id, "前台", "快递和访客都在这里"],
+      [groups[2].id, "工位区", "靠窗第二排"],
+      [groups[2].id, "茶水间", "打印机旁边"],
+    ];
+    const pegs = pegDefs.map(function (def) {
+      const peg = {
+        id: data.nextId++,
+        group_id: def[0],
+        label: def[1],
+        description: def[2],
+        created_at: now.toISOString(),
+      };
+      data.pegs.push(peg);
+      return peg;
+    });
+
+    const bindings = [
+      [groups[0].id, pegs[2].id],
+      [groups[0].id, pegs[2].id],
+      [null, null],
+      [groups[1].id, pegs[7].id],
+      [groups[0].id, null],
+      [groups[2].id, pegs[8].id],
+    ];
+
     items.forEach((payload, index) => {
       const isFuture = index === 5;
       const created = new Date(now.getTime() - (index + 1) * 86400000).toISOString();
+      const bind = bindings[index] || [null, null];
       data.items.push({
         id: data.nextId++,
         type: payload.type,
@@ -535,10 +868,36 @@
         reps: index === 3 ? 1 : 2,
         lapses: 0,
         short_rounds: index === 3 ? 1 : 0,
+        peg_group_id: bind[0],
+        peg_id: bind[1],
         created_at: created,
         updated_at: created,
       });
     });
+
+    // 过去五周的复习历史，用于能力诊断曲线
+    const ratingPool = ["pass", "pass", "pass", "fuzzy", "pass", "fuzzy", "fail", "pass"];
+    const tagPool = ["clue_missing", "order_confusion", "scene_mismatch", "weak_encoding"];
+    data.items.forEach(function (item, itemIndex) {
+      if (itemIndex === 5) return; // 未来条目暂无历史
+      for (let k = 0; k < 6; k++) {
+        const daysAgo = 2 + k * 6 + (itemIndex % 3);
+        if (daysAgo > 35) break;
+        const ts = new Date(now.getTime() - daysAgo * 86400000 - (k + 1) * 3600000);
+        const rating = ratingPool[(itemIndex + k) % ratingPool.length];
+        data.reviews.push({
+          id: data.reviews.length + 1,
+          item_id: item.id,
+          ts: ts.toISOString(),
+          mode: "daily",
+          rating: rating,
+          answer_text: "",
+          clue_used: item.clues[0] || "",
+          error_tag: rating === "pass" ? null : tagPool[(itemIndex + k) % tagPool.length],
+        });
+      }
+    });
+
     return data;
   }
 
@@ -554,6 +913,13 @@
     QUEUE_OPTIONS: QUEUE_OPTIONS,
     ERROR_TAGS: ERROR_TAGS,
     RATING_LABELS: RATING_LABELS,
+    COURSES: COURSES,
+    DIMENSIONS: [
+      { key: "person", label: "人物记忆", color: "#5B8DEF" },
+      { key: "event", label: "情景事件", color: "#E08A4B" },
+      { key: "number", label: "数字事实", color: "#3FAE86" },
+      { key: "process", label: "流程记忆", color: "#8B7BEF" },
+    ],
     Store: Store,
     schedule: schedule,
     dueItems: dueItems,

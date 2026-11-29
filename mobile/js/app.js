@@ -15,6 +15,9 @@
     itemFilter: "all",
     newError: "",
     done: null,
+    pegKind: "scene",
+    pegSheet: null,
+    courseId: null,
   };
 
   // ------------------------------------------------------------------ utils
@@ -58,6 +61,7 @@
       list: '<path d="M8 7h11M8 12h11M8 17h7"/><circle cx="4.7" cy="7" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.7" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.7" cy="17" r="1.1" fill="currentColor" stroke="none"/>',
       user: '<circle cx="12" cy="8.5" r="3.4"/><path d="M5 19.5c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/>',
       close: '<path d="M6 6l12 12M18 6L6 18"/>',
+      back: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
       hint: '<path d="M9.5 18h5"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.6v.6h5.6v-.6c0-.6.3-1.2.8-1.6A6 6 0 0 0 12 3Z"/>',
     };
     return (
@@ -252,6 +256,20 @@
       html += "</div>";
     }
 
+    html += '<div class="section-title">工具</div><div class="list">' +
+      '<button class="list-row" data-action="open-view" data-view="pegs">' +
+      '<span class="badge" style="background:#F0EDFE;color:#8B7BEF">桩</span>' +
+      '<div class="grow"><div class="title">地点桩库</div><div class="meta">场景桩与序列桩，绑定真实空间</div></div>' +
+      '<span class="pill">' + MT.Store.data.pegGroups.length + " 组</span></button>" +
+      '<button class="list-row" data-action="open-view" data-view="insights">' +
+      '<span class="badge" style="background:#E9F7F1;color:#3FAE86">诊</span>' +
+      '<div class="grow"><div class="title">能力诊断</div><div class="meta">看曲线与错误归因</div></div>' +
+      '<span class="pill">' + MT.Store.data.reviews.length + " 次</span></button>" +
+      '<button class="list-row" data-action="open-view" data-view="courses">' +
+      '<span class="badge" style="background:#FBEBF0;color:#D46B8C">课</span>' +
+      '<div class="grow"><div class="title">学习微课</div><div class="meta">先懂原理再练</div></div>' +
+      '<span class="pill">' + MT.Store.data.courses.length + "/" + MT.COURSES.length + "</span></button></div>";
+
     html += "</div>";
     return html + (UI.detailId ? detailSheet() : "") + tabbar();
   }
@@ -271,7 +289,17 @@
   }
 
   function newDraft() {
-    return { step: 0, type: null, form: {}, steps: [{ text: "", purpose: "" }], clues: [""], queue: "long" };
+    return {
+      step: 0,
+      type: null,
+      form: {},
+      steps: [{ text: "", purpose: "" }],
+      clues: [""],
+      photos: [],
+      group: null,
+      peg: null,
+      queue: "long",
+    };
   }
 
   function wizardView() {
@@ -381,6 +409,22 @@
         html += '<button class="btn soft block mt12" data-action="add-step">+ 添加步骤</button>';
       }
 
+      if (d.type === "person" || d.type === "space") {
+        html += '<div class="divider"></div><div style="font-weight:700">' +
+          (d.type === "person" ? "人脸照片（可选）" : "实景照片（可选）") + "</div>";
+        html += '<div class="hint">照片只保存在本机，训练时会作为现实线索先出现。</div>';
+        if (d.photos.length) {
+          html += '<div class="photo-grid">';
+          d.photos.forEach(function (src, index) {
+            html += '<div class="photo-thumb"><img src="' + src + '" alt="" />' +
+              '<button data-action="remove-photo" data-index="' + index + '" aria-label="删除照片">×</button></div>';
+          });
+          html += "</div>";
+        }
+        html += '<button class="btn soft block mt12" data-action="pick-photo">+ 添加照片</button>';
+        html += '<input type="file" id="photo-input" accept="image/*" hidden />';
+      }
+
       html += "</div>";
       html += '<div class="tiny mt12">素材是答案本身；提取线索在第 3 步单独构建，不要混在一起。</div>';
     } else if (d.step === 2) {
@@ -414,6 +458,30 @@
         '<div class="card mt12"><div style="font-weight:700">好线索的三个标准</div>' +
         '<div class="mt8" style="font-size:13px;color:var(--muted);line-height:1.8">' +
         "· 独有：不会和别的条目混淆<br/>· 多路：至少两条不同角度<br/>· 真实：在现实场景中确实会出现</div></div>";
+
+      const pegKind = d.type === "process" ? "sequence" : "scene";
+      const groups = MT.Store.groups(pegKind);
+      html += '<div class="card mt12"><div style="font-weight:700">绑定地点桩</div>' +
+        '<div class="tiny mt8">' +
+        (pegKind === "sequence" ? "流程建议绑定序列桩，顺序固定更适合推演。" : "人物、事件与路线建议绑定真实场景桩。") +
+        "</div>";
+      if (!groups.length) {
+        html += '<div class="banner info mt12">还没有' + (pegKind === "sequence" ? "序列桩" : "场景桩") +
+          '。可以先保存条目，之后再从「地点桩库」创建并绑定。</div>';
+      } else {
+        html += '<div class="field"><label>桩组</label><select class="input" data-peg-group>' +
+          '<option value="">不绑定地点桩</option>' +
+          groups.map(function (group) {
+            return '<option value="' + group.id + '"' + (Number(d.group) === group.id ? " selected" : "") + ">" + esc(group.name) + "</option>";
+          }).join("") + "</select></div>";
+        const pegs = d.group ? MT.Store.pegsFor(d.group) : [];
+        html += '<div class="field"><label>桩点</label><select class="input" data-peg-point>' +
+          '<option value="">不指定桩点</option>' +
+          pegs.map(function (peg) {
+            return '<option value="' + peg.id + '"' + (Number(d.peg) === peg.id ? " selected" : "") + ">" + esc(peg.label) + "</option>";
+          }).join("") + "</select></div>";
+      }
+      html += "</div>";
     } else if (d.step === 3) {
       MT.QUEUE_OPTIONS.forEach(function (option) {
         html +=
@@ -518,6 +586,9 @@
         return (s.text || "").trim();
       });
     }
+    if ((d.type === "person" || d.type === "space") && d.photos.length) {
+      details.photos = d.photos.slice();
+    }
 
     try {
       const item = MT.Store.createItem({
@@ -527,12 +598,17 @@
         clues: clues,
         question: T[d.type].question,
         queue: d.queue,
+        peg_group_id: d.group || null,
+        peg_id: d.peg || null,
       });
       UI.done = { item: item, queue: d.queue };
       UI.view = "done";
       UI.draft = null;
       UI.newError = "";
       render();
+      if (MT.Store.saveFailed) {
+        toast("本地存储空间不足，条目已保存但照片可能缺失，建议先导出备份");
+      }
     } catch (err) {
       UI.newError = "保存失败：" + (err && err.message ? err.message : "未知错误");
       render();
@@ -647,6 +723,10 @@
       (item.status === "training" ? '<span class="pill">' + esc(MT.formatDue(item.due_at)) + "</span>" : "") +
       "</div>";
 
+    if (item.details && item.details.photos && item.details.photos[0]) {
+      body += '<div class="sheet-photo"><img src="' + item.details.photos[0] + '" alt="现实线索" /></div>';
+    }
+
     body += '<div class="divider"></div>';
     if (blocks.length) {
       body += '<div style="font-size:12px;color:var(--faint);font-weight:600;margin-bottom:8px">参考答案</div>' +
@@ -664,10 +744,312 @@
       });
     }
 
+    const group = item.peg_group_id ? MT.Store.getGroup(item.peg_group_id) : null;
+    if (group) {
+      const peg = item.peg_id ? MT.Store.getPeg(item.peg_id) : null;
+      body += '<div class="divider"></div><div class="kv"><span>地点桩</span><span class="v">' +
+        esc(group.name) + (peg ? " · " + esc(peg.label) : "（未指定桩点）") + "</span></div>";
+    }
+
     body += '<div class="divider"></div><div class="row">' +
       '<button class="btn danger" data-action="delete-item" data-id="' + item.id + '">删除条目</button>' +
       '<button class="btn primary grow" data-action="close-sheet">关闭</button></div></div>';
     return '<div class="sheet-mask">' + body + "</div>";
+  }
+
+  // ------------------------------------------------------------------ pegs
+  function pegsView() {
+    const kind = UI.pegKind;
+    const groups = MT.Store.groups(kind);
+    let html = topbar(
+      "地点桩库",
+      kind === "scene" ? "场景桩 · 绑定真实空间" : "序列桩 · 固定顺序",
+      '<button class="icon-btn" data-action="open-peg-sheet" data-type="group" aria-label="新建桩组">+</button>',
+      '<button class="icon-btn" data-action="back-home" aria-label="返回">' + icon("back") + "</button>"
+    );
+    html += '<div class="main">';
+    html += '<div class="seg">' +
+      '<button class="' + (kind === "scene" ? "active" : "") + '" data-action="peg-kind" data-kind="scene">场景桩</button>' +
+      '<button class="' + (kind === "sequence" ? "active" : "") + '" data-action="peg-kind" data-kind="sequence">序列桩</button>' +
+      "</div>";
+
+    if (!groups.length) {
+      html += '<div class="card empty mt12"><div class="mark" style="background:#F0EDFE;color:#8B7BEF">桩</div>' +
+        "<h3>还没有" + (kind === "scene" ? "场景桩" : "序列桩") + "</h3>" +
+        "<p>" + (kind === "scene"
+          ? "用你反复经过的真实空间建立桩组，例如客户厂区、办公室动线。"
+          : "用一串固定位置放流程步骤，例如设备排查的四个动作。") +
+        "</p><div class=\"actions\"><button class=\"btn primary\" data-action=\"open-peg-sheet\" data-type=\"group\">新建桩组</button></div></div>";
+    } else {
+      groups.forEach(function (group) {
+        const pegs = MT.Store.pegsFor(group.id);
+        const binds = MT.Store.groupBindCount(group.id);
+        html += '<div class="card mt12"><div class="row">' +
+          '<div class="grow"><div style="font-weight:700;font-size:16px">' + esc(group.name) + "</div>" +
+          '<div class="tiny">' + (group.description ? esc(group.description) + " · " : "") + binds + " 条绑定</div></div>" +
+          '<button class="icon-btn" data-action="delete-group" data-id="' + group.id + '" aria-label="删除桩组">' + icon("close") + "</button></div>";
+        if (pegs.length) {
+          html += '<div class="divider"></div>';
+          pegs.forEach(function (peg, index) {
+            html += '<div class="row" style="padding:6px 0">' +
+              '<span class="pill">' + (index + 1) + "</span>" +
+              '<div class="grow"><div style="font-size:14px;font-weight:600">' + esc(peg.label) + "</div>" +
+              (peg.description ? '<div class="tiny">' + esc(peg.description) + "</div>" : "") + "</div>" +
+              '<button class="icon-btn" data-action="delete-peg" data-id="' + peg.id + '" aria-label="删除桩点">' + icon("close") + "</button></div>";
+          });
+        }
+        html += '<button class="btn soft block mt12" data-action="open-peg-sheet" data-type="peg" data-group="' + group.id + '">+ 添加桩点</button></div>';
+      });
+    }
+
+    html += '<div class="tiny mt16">场景桩用于人物、事件与空间路线；序列桩用于流程步骤。一个桩组建议不超过 12 条绑定。</div>';
+    html += "</div>";
+
+    if (UI.pegSheet) html += pegSheetView();
+    return html;
+  }
+
+  function pegSheetView() {
+    const sheet = UI.pegSheet;
+    if (sheet.type === "group") {
+      return '<div class="sheet-mask"><div class="sheet">' +
+        '<div class="sheet-head"><div class="grow"><div style="font-weight:700;font-size:18px">新建桩组</div>' +
+        '<div class="tiny">' + (UI.pegKind === "scene" ? "场景桩 · 真实空间" : "序列桩 · 固定顺序") + "</div></div>" +
+        '<button class="icon-btn" data-action="close-peg-sheet" aria-label="关闭">' + icon("close") + "</button></div>" +
+        '<div class="field"><label>桩组名称</label><input class="input" id="pg-name" placeholder="例如：城东工厂 · 客户接待动线" /></div>' +
+        '<div class="field"><label>说明（可选）</label><input class="input" id="pg-desc" placeholder="这组桩对应哪段真实空间或顺序" /></div>' +
+        '<button class="btn primary block mt16" data-action="save-peg-group">创建桩组</button></div></div>';
+    }
+    const group = MT.Store.getGroup(sheet.groupId);
+    return '<div class="sheet-mask"><div class="sheet">' +
+      '<div class="sheet-head"><div class="grow"><div style="font-weight:700;font-size:18px">添加桩点</div>' +
+      '<div class="tiny">' + esc(group ? group.name : "桩组") + "</div></div>" +
+      '<button class="icon-btn" data-action="close-peg-sheet" aria-label="关闭">' + icon("close") + "</button></div>" +
+      '<div class="field"><label>桩点名称</label><input class="input" id="pp-label" placeholder="例如：三层质检室" /></div>' +
+      '<div class="field"><label>说明（可选）</label><input class="input" id="pp-desc" placeholder="例如：右转第二间，门口有蓝色地垫" /></div>' +
+      '<button class="btn primary block mt16" data-action="save-peg-point" data-group="' + sheet.groupId + '">添加桩点</button></div></div>';
+  }
+
+  // ------------------------------------------------------------------ insights
+  function dimensionSeries() {
+    const dims = MT.DIMENSIONS;
+    const typeById = {};
+    MT.Store.items().forEach(function (item) {
+      typeById[item.id] = item.type;
+    });
+    const acc = {};
+    dims.forEach(function (dim) {
+      acc[dim.key] = [];
+      for (let i = 0; i < 6; i++) acc[dim.key].push({ pass: 0, total: 0 });
+    });
+    const now = Date.now();
+    MT.Store.data.reviews.forEach(function (review) {
+      const type = typeById[review.item_id];
+      if (!type || !acc[type]) return;
+      const weeksAgo = Math.floor((now - Date.parse(review.ts)) / (7 * 86400000));
+      if (weeksAgo < 0 || weeksAgo > 5) return;
+      const bucket = 5 - weeksAgo;
+      acc[type][bucket].total += 1;
+      if (review.rating === "pass") acc[type][bucket].pass += 1;
+    });
+    const series = {};
+    dims.forEach(function (dim) {
+      series[dim.key] = acc[dim.key].map(function (cell) {
+        return cell.total ? Math.round((cell.pass / cell.total) * 100) : null;
+      });
+    });
+    return series;
+  }
+
+  function insightsView() {
+    const dims = MT.DIMENSIONS;
+    const series = dimensionSeries();
+    const reviews = MT.Store.data.reviews;
+    const total = reviews.length;
+    const passes = reviews.filter(function (r) { return r.rating === "pass"; }).length;
+
+    let html = topbar(
+      "能力诊断",
+      total ? "共 " + total + " 次提取 · 顺利率 " + Math.round((passes / total) * 100) + "%" : "还没有训练记录",
+      "",
+      '<button class="icon-btn" data-action="back-home" aria-label="返回">' + icon("back") + "</button>"
+    );
+    html += '<div class="main">';
+
+    if (!total) {
+      html += '<div class="card empty"><div class="mark">' + emptyMark() + "</div><h3>暂无诊断数据</h3>" +
+        "<p>完成几轮训练后，这里会显示四个维度的提取曲线与错误归因。</p>" +
+        '<div class="actions"><button class="btn primary" data-action="back-home">去复习</button></div></div></div>';
+      return html;
+    }
+
+    // 曲线
+    const W = 320, H = 170, L = 26, R = 6, TOP = 10, B = 22;
+    const plotW = W - L - R, plotH = H - TOP - B;
+    const x = function (i) { return L + (plotW * i) / 5; };
+    const y = function (v) { return TOP + ((100 - v) / 100) * plotH; };
+    let svg = '<svg viewBox="0 0 ' + W + " " + H + '" style="width:100%;height:auto;display:block">';
+    [0, 50, 100].forEach(function (v) {
+      svg += '<line x1="' + L + '" y1="' + y(v) + '" x2="' + (W - R) + '" y2="' + y(v) + '" stroke="#E8E9EE" stroke-width="1" />' +
+        '<text x="' + (L - 6) + '" y="' + (y(v) + 3) + '" text-anchor="end" font-size="8" fill="#9A9DAB">' + v + "</text>";
+    });
+    for (let i = 0; i < 6; i++) {
+      svg += '<text x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="8" fill="#9A9DAB">' +
+        (i === 5 ? "本周" : "W-" + (5 - i)) + "</text>";
+    }
+    dims.forEach(function (dim) {
+      let d = "";
+      let hasPoint = false;
+      series[dim.key].forEach(function (value, index) {
+        if (value == null) return;
+        d += (d ? " L" : "M") + x(index) + " " + y(value);
+        hasPoint = true;
+      });
+      if (hasPoint) {
+        svg += '<path d="' + d + '" fill="none" stroke="' + dim.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />';
+        series[dim.key].forEach(function (value, index) {
+          if (value == null) return;
+          svg += '<circle cx="' + x(index) + '" cy="' + y(value) + '" r="2.6" fill="#fff" stroke="' + dim.color + '" stroke-width="1.6" />';
+        });
+      }
+    });
+    svg += "</svg>";
+
+    html += '<div class="card"><div style="font-weight:700">近 6 周提取顺利率</div>' +
+      '<div class="tiny" style="margin-top:2px">只统计有训练的周；空白表示该周没有记录。</div>' +
+      '<div class="mt12">' + svg + "</div>" +
+      '<div class="legend">' +
+      dims.map(function (dim) {
+        return '<span><i style="background:' + dim.color + '"></i>' + dim.label + "</span>";
+      }).join("") +
+      "</div></div>";
+
+    // 错误归因
+    const tagCounts = {};
+    MT.ERROR_TAGS.forEach(function (tag) { tagCounts[tag.key] = 0; });
+    reviews.forEach(function (r) {
+      if (r.rating !== "pass" && r.error_tag && tagCounts[r.error_tag] != null) tagCounts[r.error_tag] += 1;
+    });
+    const tagTotal = Object.keys(tagCounts).reduce(function (sum, key) { return sum + tagCounts[key]; }, 0);
+    html += '<div class="card mt12"><div style="font-weight:700">错误归因</div>';
+    if (!tagTotal) {
+      html += '<div class="tiny mt8">目前没有模糊或失败的记录，继续保持。</div>';
+    } else {
+      MT.ERROR_TAGS.forEach(function (tag) {
+        const count = tagCounts[tag.key];
+        const pct = Math.round((count / tagTotal) * 100);
+        html += '<div class="bar-row"><span class="label">' + tag.label + '</span>' +
+          '<span class="track"><i style="width:' + pct + '%"></i></span>' +
+          '<span class="num">' + count + "</span></div>";
+      });
+    }
+    html += "</div>";
+
+    // 薄弱维度建议
+    const dimStats = dims.map(function (dim) {
+      const values = series[dim.key].filter(function (v) { return v != null; });
+      const avg = values.length ? values.reduce(function (a, b) { return a + b; }, 0) / values.length : null;
+      return { dim: dim, avg: avg };
+    }).filter(function (d) { return d.avg != null; });
+    if (dimStats.length) {
+      dimStats.sort(function (a, b) { return a.avg - b.avg; });
+      const weakest = dimStats[0];
+      const tips = {
+        person: "人物线索要更独特：少写“客户”“同事”，多写外貌独有特征和上次见面的场景。",
+        event: "情景事件要放回场景：先回忆地点与在场的人，再回忆承诺和后续动作。",
+        number: "数字事实要建立多路线索：拆解、对比已知数字，或给数字一个谐音故事。",
+        process: "流程记忆要给每一步补上目的，并用序列桩固定顺序，训练时只给起始条件。",
+      };
+      html += '<div class="card mt12"><div style="font-weight:700">当前最薄弱：' + weakest.dim.label + ' · ' + weakest.avg + "%</div>" +
+        '<div class="tiny mt8">' + esc(tips[weakest.dim.key]) + "</div>" +
+        '<button class="btn soft block mt12" data-action="back-home">去复习补强</button></div>';
+    }
+
+    // 最近记录
+    const recent = reviews.slice(-5).reverse();
+    if (recent.length) {
+      html += '<div class="section-title">最近训练</div><div class="list">';
+      recent.forEach(function (r) {
+        const item = MT.Store.getItem(r.item_id);
+        if (!item) return;
+        const tone = r.rating === "pass"
+          ? { bg: "var(--good-soft)", fg: "var(--good)", text: "顺利" }
+          : r.rating === "fuzzy"
+          ? { bg: "var(--warn-soft)", fg: "var(--warn)", text: "模糊" }
+          : { bg: "var(--bad-soft)", fg: "var(--bad)", text: "失败" };
+        html += '<div class="list-row">' + badge(item.type) +
+          '<div class="grow"><div class="title">' + esc(item.title) + "</div>" +
+          '<div class="meta">' + new Date(r.ts).toLocaleDateString("zh-CN") + " · " + esc(T[item.type].label) + "</div></div>" +
+          '<span class="pill" style="background:' + tone.bg + ";color:" + tone.fg + '">' + tone.text + "</span></div>";
+      });
+      html += "</div>";
+    }
+
+    html += "</div>";
+    return html;
+  }
+
+  // ------------------------------------------------------------------ courses
+  function coursesView() {
+    if (UI.courseId) {
+      const course = MT.COURSES.find(function (c) { return c.id === UI.courseId; });
+      if (!course) {
+        UI.courseId = null;
+        return coursesView();
+      }
+      const done = MT.Store.data.courses.indexOf(course.id) !== -1;
+      let html = topbar(
+        "微课 " + course.no,
+        course.title,
+        "",
+        '<button class="icon-btn" data-action="course-back" aria-label="返回">' + icon("back") + "</button>"
+      );
+      html += '<div class="main">';
+      html += '<div class="row"><span class="pill">' + course.tag + "</span><span class=\"pill\">" + course.duration + "</span>" +
+        (done ? '<span class="pill" style="background:var(--good-soft);color:var(--good)">已读</span>' : "") + "</div>";
+      html += '<div class="card mt12"><div style="font-size:16px;font-weight:700;line-height:1.5">' + esc(course.title) + "</div>" +
+        '<div class="tiny mt8">' + esc(course.summary) + "</div></div>";
+      course.sections.forEach(function (section) {
+        html += '<div class="card mt12"><div style="font-weight:700">' + esc(section.heading) + "</div>";
+        section.paragraphs.forEach(function (p) {
+          html += '<div class="course-p mt8">' + esc(p) + "</div>";
+        });
+        if (section.bullets.length) {
+          html += '<div class="course-list mt8">' + section.bullets.map(function (b) {
+            return "<div>· " + esc(b) + "</div>";
+          }).join("") + "</div>";
+        }
+        html += "</div>";
+      });
+      html += '<div class="wizard-footer">' +
+        (done ? "" : '<button class="btn" data-action="course-done">标记已读</button>') +
+        '<button class="btn primary" data-action="course-practice">' + esc(course.practice || "去练习") + "</button></div>";
+      html += "</div>";
+      return html;
+    }
+
+    const doneCount = MT.Store.data.courses.length;
+    let html = topbar(
+      "学习微课",
+      "已完成 " + doneCount + " / " + MT.COURSES.length + " 节",
+      "",
+      '<button class="icon-btn" data-action="back-home" aria-label="返回">' + icon("back") + "</button>"
+    );
+    html += '<div class="main">';
+    html += '<div class="card"><div style="font-weight:700">先懂原理，再练方法</div>' +
+      '<div class="tiny mt8">每节 4~7 分钟。理解线索、场景桩与测试效应，训练才不会变成机械刷题。</div></div>';
+    MT.COURSES.forEach(function (course) {
+      const done = MT.Store.data.courses.indexOf(course.id) !== -1;
+      html += '<button class="card course-row mt12" data-action="open-course" data-id="' + course.id + '">' +
+        '<span class="course-no">' + course.no + "</span>" +
+        '<div class="grow" style="text-align:left"><div style="font-weight:700;font-size:15px">' + esc(course.title) + "</div>" +
+        '<div class="tiny">' + course.tag + " · " + course.duration + "</div>" +
+        '<div class="tiny" style="margin-top:3px;color:var(--muted)">' + esc(course.summary) + "</div></div>" +
+        (done ? '<span class="pill" style="background:var(--good-soft);color:var(--good)">已读</span>' : '<span class="pill">未读</span>') +
+        "</button>";
+    });
+    html += "</div>";
+    return html;
   }
 
   // ------------------------------------------------------------------ me
@@ -686,6 +1068,15 @@
       '<div class="kv"><span>重编码记录</span><span class="v">' + data.recodes.length + " 次</span></div>" +
       "</div>";
 
+    html += '<div class="section-title">工具</div><div class="list">' +
+      '<button class="list-row" data-action="open-view" data-view="pegs"><div class="grow"><div class="title">地点桩库</div>' +
+      '<div class="meta">场景桩与序列桩管理</div></div><span class="pill">' + data.pegGroups.length + " 组</span></button>" +
+      '<button class="list-row" data-action="open-view" data-view="insights"><div class="grow"><div class="title">能力诊断</div>' +
+      '<div class="meta">六周曲线与错误归因</div></div><span class="pill">查看</span></button>' +
+      '<button class="list-row" data-action="open-view" data-view="courses"><div class="grow"><div class="title">学习微课</div>' +
+      '<div class="meta">六节记忆方法课</div></div><span class="pill">' + data.courses.length + "/" + MT.COURSES.length + "</span></button>" +
+      "</div>";
+
     html += '<div class="section-title">数据</div><div class="list">' +
       '<button class="list-row" data-action="export-data"><div class="grow"><div class="title">导出备份</div>' +
       '<div class="meta">下载 JSON，可留档或换机迁移</div></div><span class="pill">导出</span></button>' +
@@ -698,7 +1089,7 @@
       "</div>";
 
     html += '<div class="section-title">关于</div><div class="card">' +
-      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.0</span></div>' +
+      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.1</span></div>' +
       '<div class="kv"><span>训练原则</span><span class="v">先回忆，后看答案</span></div>' +
       "</div>" +
       '<div class="tiny mt12">本应用所有数据保存在手机浏览器的本地存储中。清除浏览器数据会导致记录丢失，建议定期导出备份。</div>';
@@ -773,6 +1164,9 @@
         '<div class="clue-strip"><div class="k">提取线索</div><div class="v">' + esc(cur.clue) + "</div></div>" +
         (cur.showHint && cur.secondary
           ? '<div class="clue-strip" style="background:#f7f8fa;border-color:var(--line)"><div class="k" style="color:var(--muted)">补充线索</div><div class="v" style="color:var(--ink-2)">' + esc(cur.secondary) + "</div></div>"
+          : "") +
+        ((item.details && item.details.photos && item.details.photos[0])
+          ? '<div class="photo-cue"><img src="' + item.details.photos[0] + '" alt="现实线索" /><div class="cap">现实线索</div></div>'
           : "") +
         '<textarea class="textarea mt16" id="answer-input" style="min-height:110px" placeholder="先写下你此刻能回忆出的内容，再提交核对">' +
         esc(cur.answer) +
@@ -1044,6 +1438,15 @@
     } else if (UI.view === "summary") {
       html = summaryView();
       withTabs = false;
+    } else if (UI.view === "pegs") {
+      html = pegsView();
+      withTabs = false;
+    } else if (UI.view === "insights") {
+      html = insightsView();
+      withTabs = false;
+    } else if (UI.view === "courses") {
+      html = coursesView();
+      withTabs = false;
     }
 
     app.innerHTML = html;
@@ -1060,6 +1463,8 @@
     UI.done = null;
     UI.detailId = null;
     UI.newError = "";
+    UI.pegSheet = null;
+    UI.courseId = null;
     render();
   }
 
@@ -1082,6 +1487,63 @@
       UI.recode.clues[Number(el.dataset.recodeClue)] = el.value;
     } else if (el.id === "answer-input" && UI.session && UI.session.current) {
       UI.session.current.answer = el.value;
+    }
+  });
+
+  function compressImage(file, maxSize, quality) {
+    return new Promise(function (resolve) {
+      const reader = new FileReader();
+      reader.onerror = function () {
+        resolve(null);
+      };
+      reader.onload = function () {
+        const img = new Image();
+        img.onerror = function () {
+          resolve(null);
+        };
+        img.onload = function () {
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  app.addEventListener("change", function (event) {
+    const el = event.target;
+    if (!el) return;
+
+    if (el.id === "photo-input" && UI.draft) {
+      const files = Array.prototype.slice.call(el.files || []).slice(0, 3 - UI.draft.photos.length);
+      if (!files.length) return;
+      Promise.all(
+        files.map(function (file) {
+          return compressImage(file, 720, 0.62);
+        })
+      ).then(function (list) {
+        list.forEach(function (src) {
+          if (src) UI.draft.photos.push(src);
+        });
+        render();
+      });
+      return;
+    }
+
+    if (el.matches("[data-peg-group]") && UI.draft) {
+      UI.draft.group = el.value ? Number(el.value) : null;
+      UI.draft.peg = null;
+      render();
+      return;
+    }
+
+    if (el.matches("[data-peg-point]") && UI.draft) {
+      UI.draft.peg = el.value ? Number(el.value) : null;
     }
   });
 
@@ -1133,10 +1595,118 @@
           UI.draft.form = {};
           UI.draft.steps = [{ text: "", purpose: "" }];
           UI.draft.clues = [""];
+          UI.draft.photos = [];
+          UI.draft.group = null;
+          UI.draft.peg = null;
         }
         UI.draft.type = type;
         UI.newError = "";
         render();
+        break;
+      }
+      case "pick-photo": {
+        const input = document.getElementById("photo-input");
+        if (input) input.click();
+        break;
+      }
+      case "remove-photo": {
+        UI.draft.photos.splice(Number(target.dataset.index), 1);
+        render();
+        break;
+      }
+      case "open-view": {
+        UI.view = target.dataset.view;
+        UI.detailId = null;
+        UI.pegSheet = null;
+        render();
+        break;
+      }
+      case "back-home": {
+        goHome();
+        break;
+      }
+      case "peg-kind": {
+        UI.pegKind = target.dataset.kind;
+        UI.pegSheet = null;
+        render();
+        break;
+      }
+      case "open-peg-sheet": {
+        UI.pegSheet = {
+          type: target.dataset.type,
+          groupId: target.dataset.group ? Number(target.dataset.group) : null,
+        };
+        render();
+        break;
+      }
+      case "close-peg-sheet": {
+        UI.pegSheet = null;
+        render();
+        break;
+      }
+      case "save-peg-group": {
+        const nameEl = document.getElementById("pg-name");
+        const descEl = document.getElementById("pg-desc");
+        const groupName = nameEl ? nameEl.value.trim() : "";
+        if (!groupName) {
+          toast("请填写桩组名称");
+          return;
+        }
+        MT.Store.createGroup(UI.pegKind, groupName, descEl ? descEl.value.trim() : "");
+        UI.pegSheet = null;
+        render();
+        toast("桩组已创建");
+        break;
+      }
+      case "save-peg-point": {
+        const labelEl = document.getElementById("pp-label");
+        const descEl = document.getElementById("pp-desc");
+        const label = labelEl ? labelEl.value.trim() : "";
+        if (!label) {
+          toast("请填写桩点名称");
+          return;
+        }
+        MT.Store.createPeg(Number(target.dataset.group), label, descEl ? descEl.value.trim() : "");
+        UI.pegSheet = null;
+        render();
+        toast("桩点已添加");
+        break;
+      }
+      case "delete-group": {
+        if (window.confirm("删除这个桩组？组内桩点会一并删除，已绑定的条目会自动解绑。")) {
+          MT.Store.deleteGroup(Number(target.dataset.id));
+          render();
+          toast("桩组已删除");
+        }
+        break;
+      }
+      case "delete-peg": {
+        MT.Store.deletePeg(Number(target.dataset.id));
+        render();
+        toast("桩点已删除");
+        break;
+      }
+      case "open-course": {
+        UI.courseId = target.dataset.id;
+        render();
+        break;
+      }
+      case "course-back": {
+        UI.courseId = null;
+        render();
+        break;
+      }
+      case "course-done": {
+        MT.Store.markCourse(UI.courseId);
+        render();
+        toast("已标记为已读");
+        break;
+      }
+      case "course-practice": {
+        MT.Store.markCourse(UI.courseId);
+        UI.courseId = null;
+        goHome();
+        toast("已记录，开始练习吧");
         break;
       }
       case "new-next": {
