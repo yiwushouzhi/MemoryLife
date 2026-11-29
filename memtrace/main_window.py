@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
@@ -60,6 +61,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("忆迹 MemTrace")
         self.resize(1400, 880)
         self.setMinimumSize(1180, 760)
+        self._fit_to_screen()
 
         root = QWidget()
         root.setObjectName("Root")
@@ -78,6 +80,17 @@ class MainWindow(QMainWindow):
         self.pages: dict[str, QWidget] = {}
         self._register_pages()
         self.navigate("dashboard")
+
+    def _fit_to_screen(self) -> None:
+        """按屏幕可用区域调整初始尺寸，避免底部操作栏落到屏幕外。"""
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        width = max(900, min(1400, avail.width() - 40))
+        height = max(600, min(880, avail.height() - 60))
+        self.resize(width, height)
+        self.setMinimumSize(min(1180, width), min(760, height))
 
     # ------------------------------------------------------------------
     def _build_sidebar(self) -> QWidget:

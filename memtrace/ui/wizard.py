@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QScrollArea,
     QTextEdit,
     QVBoxLayout,
@@ -199,7 +200,12 @@ class WizardPage(QWidget):
         self.cancel_btn = button("取消", "ghost")
         self.cancel_btn.clicked.connect(lambda: self.navigate("dashboard"))
         self.error_label = QLabel("")
-        self.error_label.setStyleSheet("color:#CF4B4B; font-size:12px;")
+        self.error_label.setWordWrap(True)
+        self.error_label.setStyleSheet(
+            "color:#B3261E; background:#FDECEC; border:1px solid #F5C2BE; "
+            "border-radius:6px; padding:5px 10px; font-size:12px; font-weight:600;"
+        )
+        self.error_label.setVisible(False)
         self.next_btn = button("下一步 →", "primary")
         self.next_btn.setMinimumWidth(130)
         self.next_btn.clicked.connect(self._next)
@@ -224,7 +230,7 @@ class WizardPage(QWidget):
         }
 
     def on_show(self, item_id: int | None = None, **_):
-        self.error_label.setText("")
+        self._clear_error()
         self.header_slot.setVisible(True)
         self.cancel_btn.setVisible(True)
         try:
@@ -274,6 +280,15 @@ class WizardPage(QWidget):
 
     def _clear_steps(self) -> None:
         self._clear(self.steps_layout)
+
+    def _show_error(self, message: str) -> None:
+        self.error_label.setText(message)
+        self.error_label.setVisible(True)
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def _clear_error(self) -> None:
+        self.error_label.setText("")
+        self.error_label.setVisible(False)
 
     def _build_header(self) -> None:
         self._clear(self.header_layout)
@@ -401,7 +416,7 @@ class WizardPage(QWidget):
             self.state["group"] = None
             self.state["peg"] = None
         self.state["type"] = key
-        self.error_label.setText("")
+        self._clear_error()
         self._sync_type_cards()
 
     def _sync_type_cards(self) -> None:
@@ -652,16 +667,16 @@ class WizardPage(QWidget):
         self._capture()
         message = self._validate()
         if message:
-            self.error_label.setText(message)
+            self._show_error(message)
             return
-        self.error_label.setText("")
+        self._clear_error()
         self.step += 1
         self._render()
         self.scroll.verticalScrollBar().setValue(0)
 
     def _back(self) -> None:
         self._capture()
-        self.error_label.setText("")
+        self._clear_error()
         self.step = max(0, self.step - 1)
         self._render()
 
@@ -691,17 +706,23 @@ class WizardPage(QWidget):
             return (form.get("landmarks") or "")[:160]
         return ""
 
+    def _goto_step_with_error(self, step: int, message: str) -> None:
+        self.step = step
+        self._render()
+        self._show_error(message)
+
     def _save(self) -> None:
         key = self.state["type"]
         form = self.state["form"]
         if not key:
+            self._goto_step_with_error(0, "请先选择记忆分类")
             return
         if key == "person":
             title = form.get("name", "")
         else:
             title = form.get("title", "")
         if not title:
-            self.error_label.setText("标题不能为空")
+            self._goto_step_with_error(1, "标题不能为空，请回到「录入素材」补全后再保存")
             return
         details = dict(form)
         if key == "process":
@@ -713,33 +734,43 @@ class WizardPage(QWidget):
         group, peg = self.state["group"], self.state["peg"]
         queue = self.state["queue"]
         if queue != "none" and not clues:
-            self.error_label.setText("训练条目至少需要 1 条提取线索；如果只备查，请选择“仅存档备查”")
+            self._goto_step_with_error(
+                2,
+                "还差提取线索：训练条目至少需要 1 条线索，才能进入复习队列。"
+                "请补一条「现实中会先出现、并指向这条信息的东西」，或改选「仅存档备查」。",
+            )
             return
 
-        if self.edit_id:
-            self.service.update_item(
-                self.edit_id,
-                type=key,
-                title=title,
-                summary=summary,
-                details=details,
-                clues=clues,
-                question=content.TYPES[key]["question"],
+        try:
+            if self.edit_id:
+                self.service.update_item(
+                    self.edit_id,
+                    type=key,
+                    title=title,
+                    summary=summary,
+                    details=details,
+                    clues=clues,
+                    question=content.TYPES[key]["question"],
+                )
+                self.service.convert_to_training(self.edit_id, clues, group, peg, queue)
+                item_id = self.edit_id
+            else:
+                item_id = self.service.create_item(
+                    type=key,
+                    title=title,
+                    summary=summary,
+                    details=details,
+                    clues=clues,
+                    question=content.TYPES[key]["question"],
+                    peg_group_id=group,
+                    peg_id=peg,
+                    queue=queue,
+                )
+        except Exception as exc:  # 不让异常被 Qt 吞掉，避免“点击无反应”
+            QMessageBox.critical(
+                self, "保存失败", f"保存时出错，条目未写入：\n{exc}"
             )
-            self.service.convert_to_training(self.edit_id, clues, group, peg, queue)
-            item_id = self.edit_id
-        else:
-            item_id = self.service.create_item(
-                type=key,
-                title=title,
-                summary=summary,
-                details=details,
-                clues=clues,
-                question=content.TYPES[key]["question"],
-                peg_group_id=group,
-                peg_id=peg,
-                queue=queue,
-            )
+            return
         self.edit_id = None
         self._render_success(item_id, queue)
 
@@ -748,7 +779,8 @@ class WizardPage(QWidget):
         self._clear_steps()
         self.steps_row.setVisible(False)
         self._clear(self.header_layout)
-        self.error_label.setText("")
+        self._clear_error()
+        self.scroll.verticalScrollBar().setValue(0)
         self.back_btn.setVisible(False)
         self.cancel_btn.setVisible(False)
         self.next_btn.setVisible(False)

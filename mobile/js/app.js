@@ -1,0 +1,1390 @@
+(function () {
+  "use strict";
+
+  const T = MT.TYPES;
+  const app = document.getElementById("app");
+  const toastEl = document.getElementById("toast");
+
+  const UI = {
+    tab: "home",
+    view: "tabs",
+    draft: null,
+    session: null,
+    recode: null,
+    detailId: null,
+    itemFilter: "all",
+    newError: "",
+    done: null,
+  };
+
+  // ------------------------------------------------------------------ utils
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function badge(type, cls) {
+    const meta = T[type];
+    return (
+      '<span class="badge ' +
+      (cls || "") +
+      '" style="background:' +
+      meta.soft +
+      ";color:" +
+      meta.color +
+      '">' +
+      meta.badge +
+      "</span>"
+    );
+  }
+
+  function emptyMark() {
+    return (
+      '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H19a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H6.5A2.5 2.5 0 0 1 4 17.5v-10Z"/>' +
+      '<path d="M8 5v15M11.5 9h5M11.5 13h3"/>' +
+      "</svg>"
+    );
+  }
+
+  function icon(name) {
+    const paths = {
+      home: '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>',
+      plus: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',
+      list: '<path d="M8 7h11M8 12h11M8 17h7"/><circle cx="4.7" cy="7" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.7" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.7" cy="17" r="1.1" fill="currentColor" stroke="none"/>',
+      user: '<circle cx="12" cy="8.5" r="3.4"/><path d="M5 19.5c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/>',
+      close: '<path d="M6 6l12 12M18 6L6 18"/>',
+      hint: '<path d="M9.5 18h5"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.6v.6h5.6v-.6c0-.6.3-1.2.8-1.6A6 6 0 0 0 12 3Z"/>',
+    };
+    return (
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+      paths[name] +
+      "</svg>"
+    );
+  }
+
+  function toast(message) {
+    toastEl.textContent = message;
+    toastEl.hidden = false;
+    requestAnimationFrame(function () {
+      toastEl.classList.add("show");
+    });
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(function () {
+      toastEl.classList.remove("show");
+      setTimeout(function () {
+        toastEl.hidden = true;
+      }, 220);
+    }, 2200);
+  }
+
+  function topbar(title, sub, right, left) {
+    return (
+      '<div class="topbar">' +
+      (left || "") +
+      '<div class="grow"><h1>' +
+      esc(title) +
+      "</h1>" +
+      (sub ? '<div class="sub">' + esc(sub) + "</div>" : "") +
+      "</div>" +
+      (right || "") +
+      "</div>"
+    );
+  }
+
+  function tabbar() {
+    const tabs = [
+      { key: "home", label: "复习", icon: "home" },
+      { key: "new", label: "新建", icon: "plus" },
+      { key: "items", label: "条目", icon: "list" },
+      { key: "me", label: "我的", icon: "user" },
+    ];
+    return (
+      '<nav class="tabbar">' +
+      tabs
+        .map(function (tab) {
+          return (
+            '<button class="tab ' +
+            (UI.tab === tab.key ? "active" : "") +
+            '" data-action="tab" data-tab="' +
+            tab.key +
+            '">' +
+            icon(tab.icon) +
+            "<span>" +
+            tab.label +
+            "</span></button>"
+          );
+        })
+        .join("") +
+      "</nav>"
+    );
+  }
+
+  // ------------------------------------------------------------------ home
+  function homeView() {
+    const due = MT.dueItems();
+    const items = MT.Store.items();
+    const reviews = MT.Store.data.reviews;
+    const todayKey = new Date().toDateString();
+    const todayReviews = reviews.filter(function (r) {
+      return new Date(r.ts).toDateString() === todayKey;
+    });
+    const todayPass = todayReviews.filter(function (r) {
+      return r.rating === "pass";
+    }).length;
+    const minutes = Math.max(1, Math.round(due.length * 1.5));
+    const trainingCount = items.filter(function (i) {
+      return i.status === "training";
+    }).length;
+
+    let html = topbar("今日概览", MT.todayLabel(), "");
+
+    html += '<div class="main">';
+
+    if (!items.length) {
+      html +=
+        '<div class="card empty"><div class="mark">' +
+        emptyMark() +
+        "</div><h3>还没有记忆条目</h3>" +
+        "<p>先判断什么值得记住，再为它搭建能在现实中唤醒的线索。可以先载入示例数据熟悉流程。</p>" +
+        '<div class="actions"><button class="btn primary" data-action="new-item">新建条目</button>' +
+        '<button class="btn soft" data-action="seed-demo">载入示例数据</button></div></div>';
+      html += "</div>";
+      return html + tabbar();
+    }
+
+    html +=
+      '<section class="hero">' +
+      '<div class="eyebrow">今日待复习</div>' +
+      '<div class="count">' +
+      due.length +
+      "<small>条</small></div>" +
+      '<div class="hint">' +
+      (due.length
+        ? "预计 " + minutes + " 分钟 · 今日已完成 " + todayReviews.length + " 次提取"
+        : "今天没有到期条目，可以新建或回看素材") +
+      "</div>" +
+      '<div class="hero-actions">' +
+      '<button class="btn primary" data-action="start-training"' +
+      (due.length ? "" : " disabled") +
+      ">开始训练</button>" +
+      '<button class="btn glass" data-action="new-item">新建条目</button>' +
+      "</div></section>";
+
+    html +=
+      '<section class="stats">' +
+      '<div class="stat"><div class="num">' +
+      trainingCount +
+      '</div><div class="lbl">训练中条目</div></div>' +
+      '<div class="stat"><div class="num">' +
+      todayReviews.length +
+      '</div><div class="lbl">今日复习</div></div>' +
+      '<div class="stat"><div class="num">' +
+      (todayReviews.length ? Math.round((todayPass / todayReviews.length) * 100) + "%" : "—") +
+      '</div><div class="lbl">今日顺利率</div></div>' +
+      "</section>";
+
+    html += '<div class="section-title">今日待复习</div>';
+    if (due.length) {
+      html += '<div class="list">';
+      due.slice(0, 5).forEach(function (item) {
+        html +=
+          '<button class="list-row" data-action="open-item" data-id="' +
+          item.id +
+          '">' +
+          badge(item.type) +
+          '<div class="grow"><div class="title">' +
+          esc(item.title) +
+          '</div><div class="meta">' +
+          esc(T[item.type].label) +
+          " · " +
+          esc(MT.formatDue(item.due_at)) +
+          "</div></div>" +
+          '<span class="pill">待复习</span></button>';
+      });
+      html += "</div>";
+      if (due.length > 5) {
+        html += '<div class="tiny mt8">还有 ' + (due.length - 5) + " 条，开始训练后依次出现。</div>";
+      }
+    } else {
+      html +=
+        '<div class="card"><div class="row"><span class="status-dot"></span>' +
+        '<div class="grow"><div style="font-weight:600">今天的复习已完成</div>' +
+        '<div class="tiny">保持短时、高频的节奏，比一次背很多更有效。</div></div></div>' +
+        '<button class="btn soft block mt12" data-action="start-training" disabled>暂无到期条目</button></div>';
+    }
+
+    if (todayReviews.length) {
+      html += '<div class="section-title">最近训练</div><div class="list">';
+      todayReviews
+        .slice(-4)
+        .reverse()
+        .forEach(function (r) {
+          const item = MT.Store.getItem(r.item_id) || { title: "已删除条目", type: "person" };
+          const tone =
+            r.rating === "pass"
+              ? { bg: "var(--good-soft)", fg: "var(--good)", text: "顺利" }
+              : r.rating === "fuzzy"
+              ? { bg: "var(--warn-soft)", fg: "var(--warn)", text: "模糊" }
+              : { bg: "var(--bad-soft)", fg: "var(--bad)", text: "失败" };
+          html +=
+            '<div class="list-row">' +
+            badge(item.type) +
+            '<div class="grow"><div class="title">' +
+            esc(item.title) +
+            '</div><div class="meta">' +
+            new Date(r.ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) +
+            " · " +
+            esc(T[item.type].label) +
+            "</div></div>" +
+            '<span class="pill" style="background:' +
+            tone.bg +
+            ";color:" +
+            tone.fg +
+            '">' +
+            tone.text +
+            "</span></div>";
+        });
+      html += "</div>";
+    }
+
+    html += "</div>";
+    return html + (UI.detailId ? detailSheet() : "") + tabbar();
+  }
+
+  // ------------------------------------------------------------------ wizard
+  const STEP_NAMES = ["分类", "素材", "线索", "入队"];
+
+  function stepIndicator(step) {
+    let html = '<div class="stepper">';
+    STEP_NAMES.forEach(function (name, index) {
+      const cls = index < step ? "done" : index === step ? "now" : "";
+      html += '<span class="dot ' + cls + '">' + (index < step ? "✓" : index + 1) + "</span>";
+      if (index === step) html += '<span class="name now">' + name + "</span>";
+      if (index < STEP_NAMES.length - 1) html += '<span class="bar"></span>';
+    });
+    return html + "</div>";
+  }
+
+  function newDraft() {
+    return { step: 0, type: null, form: {}, steps: [{ text: "", purpose: "" }], clues: [""], queue: "long" };
+  }
+
+  function wizardView() {
+    const d = UI.draft;
+    const meta = d.type ? T[d.type] : null;
+    const titles = ["选择分类", "录入素材", "构建线索", "价值判定"];
+    const subs = [
+      "分类决定训练方式",
+      "素材是答案本身，先别混入线索",
+      "让线索能在现实中被唤醒",
+      "训练队列要克制",
+    ];
+
+    let html =
+      topbar(
+        "新建记忆条目",
+        titles[d.step] + " · " + subs[d.step],
+        "",
+        '<button class="icon-btn" data-action="new-cancel" aria-label="退出">' + icon("close") + "</button>"
+      ) +
+      stepIndicator(d.step) +
+      '<div class="main">';
+
+    if (UI.newError) {
+      html += '<div class="banner">' + esc(UI.newError) + "</div>";
+    }
+
+    if (d.step === 0) {
+      html += '<div class="type-grid mt12">';
+      MT.TYPE_ORDER.forEach(function (key) {
+        const info = T[key];
+        html +=
+          '<button class="type-card ' +
+          (d.type === key ? "selected" : "") +
+          '" data-action="new-type" data-type="' +
+          key +
+          '">' +
+          badge(key) +
+          '<div class="name">' +
+          info.label +
+          '</div><div class="sub">' +
+          info.sub +
+          '</div><div class="q">' +
+          info.question +
+          "</div></button>";
+      });
+      html += "</div>";
+    } else if (d.step === 1) {
+      html += '<h2 class="section-title" style="margin-top:10px">录入' + esc(meta.label) + "素材</h2>";
+      html += '<div class="card">';
+      MT.FORM_FIELDS[d.type].forEach(function (field) {
+        const value = d.form[field.key] || "";
+        html +=
+          '<div class="field"><label for="f-' +
+          field.key +
+          '">' +
+          esc(field.label) +
+          (field.required ? '<span class="req">*</span>' : "") +
+          "</label>" +
+          (field.multiline
+            ? '<textarea class="textarea" id="f-' +
+              field.key +
+              '" data-field="' +
+              field.key +
+              '" placeholder="' +
+              esc(field.placeholder) +
+              '">' +
+              esc(value) +
+              "</textarea>"
+            : '<input class="input" id="f-' +
+              field.key +
+              '" data-field="' +
+              field.key +
+              '" value="' +
+              esc(value) +
+              '" placeholder="' +
+              esc(field.placeholder) +
+              '" />') +
+          (field.hint ? '<div class="hint">' + esc(field.hint) + "</div>" : "") +
+          "</div>";
+      });
+
+      if (d.type === "process") {
+        html += '<div class="divider"></div><div style="font-weight:700">步骤列表<span class="req" style="color:var(--bad)">*</span></div>';
+        html += '<div class="hint">按实际操作顺序录入。目的与易错点会帮助理解顺序，而不是死背。</div>';
+        d.steps.forEach(function (step, index) {
+          html +=
+            '<div class="step-row"><div class="idx">' +
+            MT.pad(index + 1) +
+            '</div><div class="grow">' +
+            '<input class="input" data-step-text="' +
+            index +
+            '" value="' +
+            esc(step.text || "") +
+            '" placeholder="这一步做什么" />' +
+            '<input class="input" data-step-purpose="' +
+            index +
+            '" value="' +
+            esc(step.purpose || "") +
+            '" placeholder="目的 / 易错点（可选）" /></div>' +
+            '<button class="icon-btn" data-action="remove-step" data-index="' +
+            index +
+            '" aria-label="删除步骤">' +
+            icon("close") +
+            "</button></div>";
+        });
+        html += '<button class="btn soft block mt12" data-action="add-step">+ 添加步骤</button>';
+      }
+
+      html += "</div>";
+      html += '<div class="tiny mt12">素材是答案本身；提取线索在第 3 步单独构建，不要混在一起。</div>';
+    } else if (d.step === 2) {
+      html += '<div class="card">';
+      html += '<div style="font-weight:700">提取线索</div>';
+      html += '<div class="tiny mt8">问自己：在现实里，我会先看到、听到或想到什么，才可能想起它？线索是入口，不是答案。</div>';
+      d.clues.forEach(function (clue, index) {
+        html +=
+          '<div class="clue-row"><input class="input" data-clue="' +
+          index +
+          '" value="' +
+          esc(clue || "") +
+          '" placeholder="现实中会先出现、并指向这条信息的东西" />' +
+          (d.clues.length > 1
+            ? '<button class="icon-btn" data-action="remove-clue" data-index="' +
+              index +
+              '" aria-label="删除线索">' +
+              icon("close") +
+              "</button>"
+            : "") +
+          "</div>";
+      });
+      html += '<button class="btn soft block mt12" data-action="add-clue">+ 添加一条提取线索</button>';
+      html += '<div class="tiny mt12">可以从这些角度想：</div><div class="chips">';
+      meta.clues.forEach(function (text) {
+        html += '<button class="chip" data-action="add-suggest-clue" data-text="' + esc(text) + '">' + esc(text) + "</button>";
+      });
+      html += "</div></div>";
+
+      html +=
+        '<div class="card mt12"><div style="font-weight:700">好线索的三个标准</div>' +
+        '<div class="mt8" style="font-size:13px;color:var(--muted);line-height:1.8">' +
+        "· 独有：不会和别的条目混淆<br/>· 多路：至少两条不同角度<br/>· 真实：在现实场景中确实会出现</div></div>";
+    } else if (d.step === 3) {
+      MT.QUEUE_OPTIONS.forEach(function (option) {
+        html +=
+          '<button class="choice ' +
+          (d.queue === option.key ? "selected" : "") +
+          '" data-action="pick-queue" data-queue="' +
+          option.key +
+          '"><div class="head"><span class="title">' +
+          option.title +
+          '</span><span class="tag">' +
+          option.tag +
+          '</span></div><div class="desc">' +
+          option.desc +
+          "</div></button>";
+      });
+
+      const title = d.type === "person" ? d.form.name : d.form.title;
+      html +=
+        '<div class="card mt16"><div style="font-weight:700">保存前确认</div>' +
+        '<div class="kv"><span>标题</span><span class="v">' +
+        esc(title || "未填写") +
+        "</span></div>" +
+        '<div class="kv"><span>分类</span><span class="v">' +
+        esc(meta.label) +
+        "</span></div>" +
+        '<div class="kv"><span>提取线索</span><span class="v">' +
+        d.clues.filter(function (c) {
+          return c.trim();
+        }).length +
+        " 条</span></div>" +
+        '<div class="kv"><span>队列</span><span class="v">' +
+        (MT.QUEUE_OPTIONS.find(function (q) {
+          return q.key === d.queue;
+        }) || {}).title +
+        "</span></div></div>";
+      html += '<div class="tiny mt12">保存后会立即进入对应队列，训练时先回忆、提交后才显示答案。</div>';
+    }
+
+    html += "</div>";
+
+    html += '<div class="wizard-footer">';
+    if (d.step > 0) {
+      html += '<button class="btn" data-action="new-back">上一步</button>';
+    }
+    html +=
+      d.step === 3
+        ? '<button class="btn primary" data-action="save-item">保存并加入队列</button>'
+        : '<button class="btn primary" data-action="new-next">下一步</button>';
+    html += "</div>";
+
+    return html;
+  }
+
+  function validateStep(step) {
+    const d = UI.draft;
+    if (step === 0) {
+      return d.type ? "" : "请先选择记忆分类";
+    }
+    if (step === 1) {
+      if (d.type === "person" && !(d.form.name || "").trim()) return "请填写姓名";
+      if (d.type !== "person" && !(d.form.title || "").trim()) return "请填写标题";
+      if (d.type === "number" && !(d.form.value || "").trim()) return "请填写数字内容";
+      if (d.type === "process") {
+        const valid = d.steps.some(function (s) {
+          return (s.text || "").trim();
+        });
+        if (!valid) return "请至少录入一个步骤";
+      }
+    }
+    return "";
+  }
+
+  function goStep(step) {
+    UI.draft.step = step;
+    UI.newError = "";
+    render();
+  }
+
+  function saveItem() {
+    const d = UI.draft;
+    const title = d.type === "person" ? (d.form.name || "").trim() : (d.form.title || "").trim();
+    const clues = d.clues.map(function (c) {
+      return c.trim();
+    }).filter(Boolean);
+
+    if (!title) {
+      UI.draft.step = 1;
+      UI.newError = "标题不能为空，请回到「录入素材」补全后再保存";
+      render();
+      return;
+    }
+    if (d.queue !== "none" && !clues.length) {
+      UI.draft.step = 2;
+      UI.newError = "还差提取线索：训练条目至少需要 1 条线索。请补一条，或改选「仅存档备查」。";
+      render();
+      return;
+    }
+
+    const details = Object.assign({}, d.form);
+    if (d.type === "process") {
+      details.steps = d.steps.filter(function (s) {
+        return (s.text || "").trim();
+      });
+    }
+
+    try {
+      const item = MT.Store.createItem({
+        type: d.type,
+        title: title,
+        details: details,
+        clues: clues,
+        question: T[d.type].question,
+        queue: d.queue,
+      });
+      UI.done = { item: item, queue: d.queue };
+      UI.view = "done";
+      UI.draft = null;
+      UI.newError = "";
+      render();
+    } catch (err) {
+      UI.newError = "保存失败：" + (err && err.message ? err.message : "未知错误");
+      render();
+    }
+  }
+
+  function doneView() {
+    const item = UI.done.item;
+    const queueText = {
+      long: "已加入长期知识库队列",
+      short: "已加入短期情景队列，完成 3 轮复习后自动归档",
+      none: "已存入素材备查库，不进入训练队列",
+    }[UI.done.queue];
+    return (
+      topbar("保存成功", "条目已写入本机", "") +
+      '<div class="main"><div class="card empty">' +
+      '<div class="mark" style="background:var(--good-soft);color:var(--good)">' +
+      '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 6.8"/></svg>' +
+      "</div><h3>" +
+      esc(item.title) +
+      "</h3><p>" +
+      esc(queueText) +
+      "</p>" +
+      '<div class="row" style="justify-content:center">' +
+      badge(item.type) +
+      '<span class="pill">' +
+      esc(T[item.type].label) +
+      "</span><span class=\"pill\">" +
+      item.clues.length +
+      " 条线索</span></div>" +
+      '<div class="actions mt20"><button class="btn" data-action="done-again">再录一条</button>' +
+      '<button class="btn primary" data-action="done-home">返回首页</button></div></div></div>'
+    );
+  }
+
+  // ------------------------------------------------------------------ items
+  function itemsView() {
+    let items = MT.Store.items().sort(function (a, b) {
+      return Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0);
+    });
+    const filter = UI.itemFilter;
+    if (filter === "training") items = items.filter(function (i) { return i.status === "training"; });
+    if (filter === "reference") items = items.filter(function (i) { return i.status === "reference"; });
+    if (filter === "archived") items = items.filter(function (i) { return i.status === "archived"; });
+
+    let html = topbar("素材库", MT.Store.items().length + " 条记忆条目", "");
+    html += '<div class="main">';
+    html += '<div class="seg">';
+    [
+      { key: "all", label: "全部" },
+      { key: "training", label: "训练中" },
+      { key: "reference", label: "备查" },
+      { key: "archived", label: "已归档" },
+    ].forEach(function (f) {
+      html +=
+        '<button class="' + (filter === f.key ? "active" : "") + '" data-action="filter" data-filter="' + f.key + '">' + f.label + "</button>";
+    });
+    html += "</div>";
+
+    if (!items.length) {
+      html +=
+        '<div class="card empty mt12"><div class="mark">' +
+        emptyMark() +
+        "</div><h3>这里还是空的</h3><p>新建一条记忆，或者载入示例数据先体验训练流程。</p>" +
+        '<div class="actions"><button class="btn primary" data-action="new-item">新建条目</button>' +
+        '<button class="btn soft" data-action="seed-demo">载入示例</button></div></div>';
+    } else {
+      html += '<div class="list mt12">';
+      items.forEach(function (item) {
+        const statusPill =
+          item.status === "training"
+            ? '<span class="pill" style="background:var(--good-soft);color:var(--good)">' + esc(MT.formatDue(item.due_at)) + "</span>"
+            : item.status === "reference"
+            ? '<span class="pill">备查</span>'
+            : '<span class="pill" style="background:var(--warn-soft);color:var(--warn)">已归档</span>';
+        html +=
+          '<button class="list-row" data-action="open-item" data-id="' +
+          item.id +
+          '">' +
+          badge(item.type) +
+          '<div class="grow"><div class="title">' +
+          esc(item.title) +
+          '</div><div class="meta">' +
+          esc(T[item.type].label) +
+          " · " +
+          (item.queue === "short" ? "短期队列" : item.queue === "long" ? "长期队列" : "未入队") +
+          "</div></div>" +
+          statusPill +
+          "</button>";
+      });
+      html += "</div>";
+    }
+    html += "</div>";
+
+    if (UI.detailId) {
+      html += detailSheet();
+    }
+    return html + tabbar();
+  }
+
+  function detailSheet() {
+    const item = MT.Store.getItem(UI.detailId);
+    if (!item) return "";
+    const blocks = MT.answerBlocks(item);
+    const statusText = { training: "训练中", reference: "仅备查", archived: "已归档" }[item.status] || "";
+    let body = '<div class="sheet"><div class="sheet-head">' + badge(item.type, "lg") +
+      '<div class="grow"><div style="font-weight:700;font-size:18px">' + esc(item.title) + "</div>" +
+      '<div class="tiny">' + esc(T[item.type].label) + "</div></div>" +
+      '<button class="icon-btn" data-action="close-sheet" aria-label="关闭">' + icon("close") + "</button></div>" +
+      '<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill">' + statusText + "</span>" +
+      '<span class="pill">' + (item.queue === "short" ? "短期队列" : item.queue === "long" ? "长期队列" : "未入队") + "</span>" +
+      (item.status === "training" ? '<span class="pill">' + esc(MT.formatDue(item.due_at)) + "</span>" : "") +
+      "</div>";
+
+    body += '<div class="divider"></div>';
+    if (blocks.length) {
+      body += '<div style="font-size:12px;color:var(--faint);font-weight:600;margin-bottom:8px">参考答案</div>' +
+        '<div class="answer-card">' +
+        blocks.map(function (b) {
+          return '<div class="row"><span class="k">' + esc(b.label) + '</span><span class="v">' + esc(b.value) + "</span></div>";
+        }).join("") +
+        "</div>";
+    }
+
+    if (item.clues.length) {
+      body += '<div class="divider"></div><div style="font-size:12px;color:var(--faint);font-weight:600;margin-bottom:6px">提取线索</div>';
+      item.clues.forEach(function (c) {
+        body += '<div style="font-size:14px;padding:3px 0">· ' + esc(c) + "</div>";
+      });
+    }
+
+    body += '<div class="divider"></div><div class="row">' +
+      '<button class="btn danger" data-action="delete-item" data-id="' + item.id + '">删除条目</button>' +
+      '<button class="btn primary grow" data-action="close-sheet">关闭</button></div></div>';
+    return '<div class="sheet-mask">' + body + "</div>";
+  }
+
+  // ------------------------------------------------------------------ me
+  function meView() {
+    const data = MT.Store.data;
+    let html = topbar("我的", "本地存储 · 数据只在这台手机上", "");
+    html += '<div class="main">';
+    html +=
+      '<div class="card"><div class="row">' +
+      '<span class="badge lg" style="background:var(--accent-soft);color:var(--accent)">我</span>' +
+      '<div class="grow"><div style="font-weight:700;font-size:17px">我</div>' +
+      '<div class="tiny">本机使用 · 默认不上传</div></div></div>' +
+      '<div class="divider"></div>' +
+      '<div class="kv"><span>记忆条目</span><span class="v">' + data.items.length + " 条</span></div>" +
+      '<div class="kv"><span>训练记录</span><span class="v">' + data.reviews.length + " 次</span></div>" +
+      '<div class="kv"><span>重编码记录</span><span class="v">' + data.recodes.length + " 次</span></div>" +
+      "</div>";
+
+    html += '<div class="section-title">数据</div><div class="list">' +
+      '<button class="list-row" data-action="export-data"><div class="grow"><div class="title">导出备份</div>' +
+      '<div class="meta">下载 JSON，可留档或换机迁移</div></div><span class="pill">导出</span></button>' +
+      '<button class="list-row" data-action="import-data"><div class="grow"><div class="title">导入备份</div>' +
+      '<div class="meta">从 JSON 文件恢复，会覆盖当前数据</div></div><span class="pill">导入</span></button>' +
+      '<button class="list-row" data-action="seed-demo"><div class="grow"><div class="title">载入示例数据</div>' +
+      '<div class="meta">覆盖当前数据，用于体验完整流程</div></div><span class="pill">示例</span></button>' +
+      '<button class="list-row" data-action="clear-data"><div class="grow"><div class="title" style="color:var(--bad)">清空所有数据</div>' +
+      '<div class="meta">删除本机全部条目与训练记录</div></div></button>' +
+      "</div>";
+
+    html += '<div class="section-title">关于</div><div class="card">' +
+      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.0</span></div>' +
+      '<div class="kv"><span>训练原则</span><span class="v">先回忆，后看答案</span></div>' +
+      "</div>" +
+      '<div class="tiny mt12">本应用所有数据保存在手机浏览器的本地存储中。清除浏览器数据会导致记录丢失，建议定期导出备份。</div>';
+    html += "</div>";
+    return html + tabbar();
+  }
+
+  // ------------------------------------------------------------------ training
+  function startTraining(ids) {
+    if (!ids || !ids.length) {
+      toast("当前没有到期条目");
+      return;
+    }
+    UI.session = { ids: ids.slice(), i: 0, results: [] };
+    prepareQuestion();
+    UI.view = "training";
+    render();
+  }
+
+  function prepareQuestion() {
+    const s = UI.session;
+    if (!s) return;
+    const item = MT.Store.getItem(s.ids[s.i]);
+    if (!item) {
+      s.i += 1;
+      if (s.i < s.ids.length) prepareQuestion();
+      else UI.view = "summary";
+      return;
+    }
+    const clues = item.clues.length ? item.clues : T[item.type].clues;
+    const index = Math.floor(Math.random() * clues.length);
+    s.current = {
+      itemId: item.id,
+      clue: clues[index],
+      secondary: clues.length > 1 ? clues[(index + 1) % clues.length] : "",
+      showHint: false,
+      answered: false,
+      answer: "",
+      errorTag: "clue_missing",
+    };
+  }
+
+  function trainingView() {
+    const s = UI.session;
+    if (!s || !s.current) return homeView();
+    const cur = s.current;
+    const item = MT.Store.getItem(cur.itemId);
+    if (!item) return homeView();
+    const meta = T[item.type];
+    const total = s.ids.length;
+
+    let html =
+      topbar(
+        "训练中",
+        meta.label + " · 第 " + (s.i + 1) + " / " + total + " 题",
+        "",
+        '<button class="icon-btn" data-action="exit-training" aria-label="退出训练">' + icon("close") + "</button>"
+      ) +
+      '<div class="progress"><i style="width:' + Math.round((s.i / total) * 100) + '%"></i></div>' +
+      '<div class="main">';
+
+    if (!cur.answered) {
+      html +=
+        '<div class="card">' +
+        '<div class="row">' +
+        badge(item.type, "lg") +
+        '<div class="grow"><div class="tiny">' + esc(meta.label) + "</div>" +
+        '<div style="font-size:12px;color:var(--faint)">先回忆，后看答案</div></div></div>' +
+        '<div class="mt16" style="font-size:19px;font-weight:800;letter-spacing:-.01em;line-height:1.45">' +
+        esc(meta.question) +
+        "</div>" +
+        '<div class="clue-strip"><div class="k">提取线索</div><div class="v">' + esc(cur.clue) + "</div></div>" +
+        (cur.showHint && cur.secondary
+          ? '<div class="clue-strip" style="background:#f7f8fa;border-color:var(--line)"><div class="k" style="color:var(--muted)">补充线索</div><div class="v" style="color:var(--ink-2)">' + esc(cur.secondary) + "</div></div>"
+          : "") +
+        '<textarea class="textarea mt16" id="answer-input" style="min-height:110px" placeholder="先写下你此刻能回忆出的内容，再提交核对">' +
+        esc(cur.answer) +
+        "</textarea>" +
+        "</div>";
+
+      html +=
+        '<div class="stack mt12">' +
+        '<div class="row">' +
+        '<button class="btn ghost sm" data-action="show-hint">' + (cur.showHint ? "已显示提示" : "提示") + "</button>" +
+        '<span class="grow"></span>' +
+        '<button class="btn ghost sm" data-action="give-up">放弃回忆，核对答案</button>' +
+        "</div>" +
+        '<button class="btn primary block" data-action="submit-answer">提交作答</button>' +
+        "</div>";
+    } else {
+      const blocks = MT.answerBlocks(item);
+      html +=
+        '<div class="card">' +
+        '<div class="row">' + badge(item.type, "lg") +
+        '<div class="grow"><div class="tiny">' + esc(meta.label) + "</div>" +
+        '<div style="font-weight:700">' + esc(item.title) + "</div></div></div>" +
+        '<div class="divider"></div>' +
+        '<div style="font-size:12px;color:var(--faint);font-weight:600;margin-bottom:6px">你的作答</div>' +
+        '<div class="your-answer">' + esc(cur.answer || "（未填写，直接核对）") + "</div>" +
+        '<div style="font-size:12px;color:var(--faint);font-weight:600;margin:14px 0 6px">参考答案</div>' +
+        '<div class="answer-card">' +
+        blocks.map(function (b) {
+          return '<div class="row"><span class="k">' + esc(b.label) + '</span><span class="v">' + esc(b.value) + "</span></div>";
+        }).join("") +
+        "</div></div>";
+
+      html += '<div class="card"><div style="font-weight:700">对照参考答案，如实选择本次提取情况</div>';
+      html += '<div class="tiny mt8">若提取不顺利，主要原因是：</div><div class="chips">';
+      MT.ERROR_TAGS.forEach(function (tag) {
+        html += '<button class="chip ' + (cur.errorTag === tag.key ? "active" : "") + '" data-action="pick-error-tag" data-tag="' + tag.key + '">' + tag.label + "</button>";
+      });
+      html += "</div>";
+      html += '<div class="rating-grid mt12">' +
+        '<button class="rating pass" data-action="rate" data-rating="pass"><span>顺利提取</span><small>记得清楚</small></button>' +
+        '<button class="rating fuzzy" data-action="rate" data-rating="fuzzy"><span>模糊提取</span><small>需要重编码</small></button>' +
+        '<button class="rating fail" data-action="rate" data-rating="fail"><span>提取失败</span><small>需要重编码</small></button>' +
+        "</div></div>";
+    }
+
+    html += "</div>";
+    return html;
+  }
+
+  function submitAnswer(giveUp) {
+    const cur = UI.session.current;
+    const input = document.getElementById("answer-input");
+    const value = input ? input.value.trim() : cur.answer;
+    if (!giveUp && !value) {
+      toast("先写下你此刻能回忆出的内容");
+      return;
+    }
+    cur.answer = giveUp ? "（放弃回忆，直接核对）" : value;
+    cur.answered = true;
+    render();
+  }
+
+  function rate(rating) {
+    const s = UI.session;
+    const cur = s.current;
+    const item = MT.Store.getItem(cur.itemId);
+    if (!item) {
+      nextQuestion();
+      return;
+    }
+    const result = MT.schedule(item, rating);
+    MT.Store.updateItem(item.id, result);
+    const review = MT.Store.addReview({
+      item_id: item.id,
+      mode: "daily",
+      rating: rating,
+      answer_text: cur.answer,
+      clue_used: cur.clue,
+      error_tag: rating === "pass" ? null : cur.errorTag,
+    });
+    s.results.push({ rating: rating, itemId: item.id });
+
+    if (rating === "pass") {
+      nextQuestion();
+      return;
+    }
+    UI.recode = {
+      itemId: item.id,
+      reviewId: review.id,
+      rating: rating,
+      errorTag: cur.errorTag,
+      answer: cur.answer,
+      q1: "",
+      q2: "",
+      q3: "",
+      clues: item.clues.slice(),
+    };
+    UI.view = "recode";
+    render();
+  }
+
+  function nextQuestion() {
+    const s = UI.session;
+    s.i += 1;
+    if (s.i >= s.ids.length) {
+      UI.view = "summary";
+      render();
+      return;
+    }
+    prepareQuestion();
+    UI.view = "training";
+    render();
+  }
+
+  // ------------------------------------------------------------------ recode
+  function recodeView() {
+    const r = UI.recode;
+    const item = MT.Store.getItem(r.itemId);
+    if (!item) return homeView();
+    const blocks = MT.answerBlocks(item);
+    const ratingLabel = MT.RATING_LABELS[r.rating];
+
+    let html = topbar(
+      "复盘 · 重编码",
+      "能力提升发生在这里：改写让你提取失败的线索",
+      "",
+      '<button class="icon-btn" data-action="exit-training" aria-label="退出">' + icon("close") + "</button>"
+    );
+    html += '<div class="main">';
+    html += '<div class="row">' + badge(item.type, "lg") +
+      '<div class="grow"><div style="font-weight:700;font-size:17px">' + esc(item.title) + "</div>" +
+      '<div class="tiny">本次提取评级</div></div>' +
+      '<span class="pill" style="background:' + (r.rating === "fail" ? "var(--bad-soft)" : "var(--warn-soft)") + ";color:" + (r.rating === "fail" ? "var(--bad)" : "var(--warn)") + '">' + ratingLabel + "</span></div>";
+
+    html += '<div class="card mt12"><div style="font-size:12px;color:var(--faint);font-weight:600">你的作答</div>' +
+      '<div class="your-answer mt8">' + esc(r.answer || "（未填写）") + "</div></div>";
+
+    html += '<div class="card"><div style="font-size:12px;color:var(--faint);font-weight:600">参考答案</div>' +
+      '<div class="answer-card mt8">' +
+      blocks.map(function (b) {
+        return '<div class="row"><span class="k">' + esc(b.label) + '</span><span class="v">' + esc(b.value) + "</span></div>";
+      }).join("") +
+      "</div></div>";
+
+    html += '<div class="card"><div style="font-weight:700">引导复盘</div>';
+    [
+      { key: "q1", label: "Q1　刚才你尝试依靠什么线索回忆？", ph: "例如：我先想到上周在工厂会议室见过他" },
+      { key: "q2", label: "Q2　这个线索为什么没有唤起记忆？", ph: "例如：场景太笼统，会议室里人太多" },
+      { key: "q3", label: "Q3　你打算怎么优化？", ph: "例如：换成“右眉浅疤 + 先清嗓子”，并改绑到质检室" },
+    ].forEach(function (q) {
+      html += '<div class="field"><label>' + q.label + '</label>' +
+        '<textarea class="textarea" data-recode="' + q.key + '" placeholder="' + esc(q.ph) + '">' + esc(r[q.key]) + "</textarea></div>";
+    });
+    html += "</div>";
+
+    html += '<div class="card"><div class="row"><div class="grow"><div style="font-weight:700">修改提取线索</div>' +
+      '<div class="tiny">线索是入口，不是答案。改完后复习间隔会重置为 1 天。</div></div></div>';
+    r.clues.forEach(function (clue, index) {
+      html += '<div class="clue-row"><input class="input" data-recode-clue="' + index + '" value="' + esc(clue) + '" placeholder="新的提取线索" />' +
+        (r.clues.length > 1
+          ? '<button class="icon-btn" data-action="remove-recode-clue" data-index="' + index + '" aria-label="删除线索">' + icon("close") + "</button>"
+          : "") +
+        "</div>";
+    });
+    html += '<button class="btn soft block mt12" data-action="add-recode-clue">+ 添加一条线索</button></div>';
+
+    html += "</div>";
+    html += '<div class="wizard-footer">' +
+      '<button class="btn" data-action="recode-defer">暂不修改</button>' +
+      '<button class="btn primary" data-action="recode-save">保存重编码</button></div>';
+    return html;
+  }
+
+  function saveRecode(action) {
+    const r = UI.recode;
+    const item = MT.Store.getItem(r.itemId);
+    if (!item) {
+      UI.recode = null;
+      nextQuestion();
+      return;
+    }
+
+    if (action === "recode") {
+      const clues = r.clues.map(function (c) { return c.trim(); }).filter(Boolean);
+      if (!clues.length) {
+        toast("至少保留一条提取线索");
+        return;
+      }
+      MT.Store.updateItem(item.id, {
+        clues: clues,
+        due_at: new Date(Date.now() + 86400000).toISOString(),
+        interval_days: 1,
+        reps: 0,
+        short_rounds: 0,
+        ease: Math.max(1.3, Number(item.ease || 2.5)),
+        status: "training",
+      });
+    } else {
+      MT.Store.updateItem(item.id, {
+        due_at: new Date(Date.now() + 4 * 3600000).toISOString(),
+      });
+    }
+
+    MT.Store.addRecode({
+      item_id: item.id,
+      review_id: r.reviewId,
+      q1: r.q1,
+      q2: r.q2,
+      q3: r.q3,
+      action: action,
+    });
+
+    UI.recode = null;
+    nextQuestion();
+  }
+
+  // ------------------------------------------------------------------ summary
+  function summaryView() {
+    const s = UI.session || { results: [] };
+    const results = s.results;
+    const pass = results.filter(function (r) { return r.rating === "pass"; }).length;
+    const fuzzy = results.filter(function (r) { return r.rating === "fuzzy"; }).length;
+    const fail = results.filter(function (r) { return r.rating === "fail"; }).length;
+    const due = MT.dueItems();
+
+    return (
+      topbar("本轮完成", "记忆不是一次性录入，而是反复提取", "") +
+      '<div class="main"><div class="card empty">' +
+      '<div class="mark" style="background:var(--good-soft);color:var(--good)">' +
+      '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 6.8"/></svg></div>' +
+      "<h3>完成 " + results.length + " 题</h3>" +
+      '<p>顺利 ' + pass + " · 模糊 " + fuzzy + " · 失败 " + fail + "</p>" +
+      '<div class="stats" style="margin-top:0">' +
+      '<div class="stat"><div class="num">' + pass + '</div><div class="lbl">顺利提取</div></div>' +
+      '<div class="stat"><div class="num">' + fuzzy + '</div><div class="lbl">模糊</div></div>' +
+      '<div class="stat"><div class="num">' + fail + '</div><div class="lbl">失败</div></div>' +
+      "</div>" +
+      '<div class="actions mt20">' +
+      (due.length
+        ? '<button class="btn" data-action="summary-again">继续复习 ' + due.length + " 条</button>"
+        : "") +
+      '<button class="btn primary" data-action="summary-home">返回首页</button>' +
+      "</div></div></div>"
+    );
+  }
+
+  // ------------------------------------------------------------------ render
+  function render() {
+    let html = "";
+    let withTabs = true;
+
+    if (UI.view === "tabs") {
+      if (UI.tab === "home") html = homeView();
+      else if (UI.tab === "new") {
+        if (!UI.draft) UI.draft = newDraft();
+        html = wizardView();
+        withTabs = false;
+      } else if (UI.tab === "items") html = itemsView();
+      else html = meView();
+    } else if (UI.view === "done") {
+      html = doneView();
+      withTabs = false;
+    } else if (UI.view === "training") {
+      html = trainingView();
+      withTabs = false;
+    } else if (UI.view === "recode") {
+      html = recodeView();
+      withTabs = false;
+    } else if (UI.view === "summary") {
+      html = summaryView();
+      withTabs = false;
+    }
+
+    app.innerHTML = html;
+    app.classList.toggle("no-tabs", !withTabs);
+    window.scrollTo(0, 0);
+  }
+
+  function goHome() {
+    UI.view = "tabs";
+    UI.tab = "home";
+    UI.session = null;
+    UI.recode = null;
+    UI.draft = null;
+    UI.done = null;
+    UI.detailId = null;
+    UI.newError = "";
+    render();
+  }
+
+  // ------------------------------------------------------------------ events
+  app.addEventListener("input", function (event) {
+    const el = event.target;
+    if (!el || !el.dataset) return;
+
+    if (el.dataset.field != null && UI.draft) {
+      UI.draft.form[el.dataset.field] = el.value;
+    } else if (el.dataset.clue != null && UI.draft) {
+      UI.draft.clues[Number(el.dataset.clue)] = el.value;
+    } else if (el.dataset.stepText != null && UI.draft) {
+      UI.draft.steps[Number(el.dataset.stepText)].text = el.value;
+    } else if (el.dataset.stepPurpose != null && UI.draft) {
+      UI.draft.steps[Number(el.dataset.stepPurpose)].purpose = el.value;
+    } else if (el.dataset.recode != null && UI.recode) {
+      UI.recode[el.dataset.recode] = el.value;
+    } else if (el.dataset.recodeClue != null && UI.recode) {
+      UI.recode.clues[Number(el.dataset.recodeClue)] = el.value;
+    } else if (el.id === "answer-input" && UI.session && UI.session.current) {
+      UI.session.current.answer = el.value;
+    }
+  });
+
+  app.addEventListener("click", function (event) {
+    const target = event.target.closest("[data-action]");
+    if (!target) return;
+    const action = target.dataset.action;
+
+    switch (action) {
+      case "tab": {
+        const tab = target.dataset.tab;
+        if (tab === "new") {
+          if (!UI.draft) UI.draft = newDraft();
+          UI.tab = "new";
+          UI.newError = "";
+          UI.view = "tabs";
+          render();
+        } else {
+          UI.tab = tab;
+          UI.view = "tabs";
+          UI.draft = null;
+          UI.newError = "";
+          UI.detailId = null;
+          render();
+        }
+        break;
+      }
+      case "new-item": {
+        UI.draft = newDraft();
+        UI.tab = "new";
+        UI.view = "tabs";
+        UI.newError = "";
+        render();
+        break;
+      }
+      case "start-training": {
+        startTraining(MT.dueItems().map(function (i) { return i.id; }));
+        break;
+      }
+      case "new-cancel": {
+        UI.draft = null;
+        UI.newError = "";
+        goHome();
+        break;
+      }
+      case "new-type": {
+        const type = target.dataset.type;
+        if (UI.draft.type !== type) {
+          UI.draft.form = {};
+          UI.draft.steps = [{ text: "", purpose: "" }];
+          UI.draft.clues = [""];
+        }
+        UI.draft.type = type;
+        UI.newError = "";
+        render();
+        break;
+      }
+      case "new-next": {
+        const d = UI.draft;
+        const message = validateStep(d.step);
+        if (message) {
+          UI.newError = message;
+          render();
+          return;
+        }
+        if (d.step === 2) {
+          d.clues = d.clues.map(function (c) { return c; });
+        }
+        UI.newError = "";
+        d.step = Math.min(3, d.step + 1);
+        render();
+        break;
+      }
+      case "new-back": {
+        UI.newError = "";
+        UI.draft.step = Math.max(0, UI.draft.step - 1);
+        render();
+        break;
+      }
+      case "add-clue": {
+        UI.draft.clues.push("");
+        render();
+        break;
+      }
+      case "remove-clue": {
+        UI.draft.clues.splice(Number(target.dataset.index), 1);
+        if (!UI.draft.clues.length) UI.draft.clues.push("");
+        render();
+        break;
+      }
+      case "add-suggest-clue": {
+        const text = target.dataset.text;
+        const emptyIndex = UI.draft.clues.findIndex(function (c) { return !c.trim(); });
+        if (emptyIndex >= 0) UI.draft.clues[emptyIndex] = text;
+        else UI.draft.clues.push(text);
+        render();
+        break;
+      }
+      case "add-step": {
+        UI.draft.steps.push({ text: "", purpose: "" });
+        render();
+        break;
+      }
+      case "remove-step": {
+        UI.draft.steps.splice(Number(target.dataset.index), 1);
+        if (!UI.draft.steps.length) UI.draft.steps.push({ text: "", purpose: "" });
+        render();
+        break;
+      }
+      case "pick-queue": {
+        UI.draft.queue = target.dataset.queue;
+        render();
+        break;
+      }
+      case "save-item": {
+        saveItem();
+        break;
+      }
+      case "done-again": {
+        UI.draft = newDraft();
+        UI.tab = "new";
+        UI.view = "tabs";
+        UI.done = null;
+        render();
+        break;
+      }
+      case "done-home": {
+        UI.done = null;
+        goHome();
+        break;
+      }
+      case "filter": {
+        UI.itemFilter = target.dataset.filter;
+        render();
+        break;
+      }
+      case "open-item": {
+        UI.detailId = Number(target.dataset.id);
+        render();
+        break;
+      }
+      case "close-sheet": {
+        UI.detailId = null;
+        render();
+        break;
+      }
+      case "delete-item": {
+        const id = Number(target.dataset.id);
+        if (window.confirm("删除这条记忆条目？相关的训练记录会保留，但条目本身不可恢复。")) {
+          MT.Store.deleteItem(id);
+          UI.detailId = null;
+          toast("已删除");
+          render();
+        }
+        break;
+      }
+      case "seed-demo": {
+        if (window.confirm("载入示例数据会覆盖当前所有条目，确定继续？")) {
+          MT.seedDemo();
+          UI.draft = null;
+          UI.detailId = null;
+          goHome();
+          toast("已载入示例数据");
+        }
+        break;
+      }
+      case "clear-data": {
+        if (window.confirm("清空本机所有记忆条目与训练记录？此操作不可恢复。")) {
+          MT.Store.reset();
+          UI.draft = null;
+          UI.detailId = null;
+          goHome();
+          toast("已清空");
+        }
+        break;
+      }
+      case "export-data": {
+        try {
+          const blob = new Blob([MT.Store.exportJson()], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          const stamp = new Date().toISOString().slice(0, 10);
+          a.href = url;
+          a.download = "memtrace-backup-" + stamp + ".json";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          toast("备份已导出");
+        } catch (err) {
+          toast("导出失败");
+        }
+        break;
+      }
+      case "import-data": {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "application/json,.json";
+        input.onchange = function () {
+          const file = input.files && input.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = function () {
+            try {
+              MT.Store.importJson(String(reader.result));
+              UI.draft = null;
+              UI.detailId = null;
+              goHome();
+              toast("导入成功");
+            } catch (err) {
+              toast("导入失败：文件格式不正确");
+            }
+          };
+          reader.readAsText(file);
+        };
+        input.click();
+        break;
+      }
+      case "exit-training": {
+        if (window.confirm("退出当前训练？已完成的题目会保留记录。")) {
+          goHome();
+        }
+        break;
+      }
+      case "show-hint": {
+        if (UI.session.current.secondary) {
+          UI.session.current.showHint = true;
+          render();
+        } else {
+          toast("这条记忆没有更多提示，凭记忆回想");
+        }
+        break;
+      }
+      case "submit-answer": {
+        submitAnswer(false);
+        break;
+      }
+      case "give-up": {
+        submitAnswer(true);
+        break;
+      }
+      case "pick-error-tag": {
+        UI.session.current.errorTag = target.dataset.tag;
+        render();
+        break;
+      }
+      case "rate": {
+        rate(target.dataset.rating);
+        break;
+      }
+      case "add-recode-clue": {
+        UI.recode.clues.push("");
+        render();
+        break;
+      }
+      case "remove-recode-clue": {
+        UI.recode.clues.splice(Number(target.dataset.index), 1);
+        if (!UI.recode.clues.length) UI.recode.clues.push("");
+        render();
+        break;
+      }
+      case "recode-save": {
+        saveRecode("recode");
+        break;
+      }
+      case "recode-defer": {
+        saveRecode("defer");
+        break;
+      }
+      case "summary-home": {
+        UI.session = null;
+        goHome();
+        break;
+      }
+      case "summary-again": {
+        UI.session = null;
+        startTraining(MT.dueItems().map(function (i) { return i.id; }));
+        break;
+      }
+      default:
+        break;
+    }
+  });
+
+  // 遮罩点击关闭：仅当点在遮罩本身
+  app.addEventListener("click", function (event) {
+    if (event.target.classList && event.target.classList.contains("sheet-mask")) {
+      UI.detailId = null;
+      render();
+    }
+  });
+
+  // ------------------------------------------------------------------ boot
+  MT.Store.load();
+
+  if ("serviceWorker" in navigator) {
+    const secure = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    if (secure) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () {});
+      });
+    }
+  }
+
+  render();
+})();
