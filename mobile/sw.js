@@ -1,8 +1,9 @@
-const CACHE = "memtrace-mobile-v2";
+const CACHE = "memtrace-mobile-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./css/app.css",
+  "./js/auth.js",
   "./js/data.js",
   "./js/app.js",
   "./manifest.webmanifest",

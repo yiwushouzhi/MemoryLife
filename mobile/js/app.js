@@ -18,6 +18,10 @@
     pegKind: "scene",
     pegSheet: null,
     courseId: null,
+    account: null,
+    authMode: "login",
+    authError: "",
+    authName: "",
   };
 
   // ------------------------------------------------------------------ utils
@@ -1059,13 +1063,20 @@
     html += '<div class="main">';
     html +=
       '<div class="card"><div class="row">' +
-      '<span class="badge lg" style="background:var(--accent-soft);color:var(--accent)">我</span>' +
-      '<div class="grow"><div style="font-weight:700;font-size:17px">我</div>' +
-      '<div class="tiny">本机使用 · 默认不上传</div></div></div>' +
+      '<span class="badge lg" style="background:var(--accent-soft);color:var(--accent)">' +
+      esc(UI.account && UI.account.username ? UI.account.username.slice(0, 1) : "我") +
+      '</span>' +
+      '<div class="grow"><div style="font-weight:700;font-size:17px">' +
+      esc(UI.account ? UI.account.username : "我") +
+      '</div>' +
+      '<div class="tiny">本机账号 · 数据仅保存在本机</div></div></div>' +
       '<div class="divider"></div>' +
       '<div class="kv"><span>记忆条目</span><span class="v">' + data.items.length + " 条</span></div>" +
       '<div class="kv"><span>训练记录</span><span class="v">' + data.reviews.length + " 次</span></div>" +
       '<div class="kv"><span>重编码记录</span><span class="v">' + data.recodes.length + " 次</span></div>" +
+      '<div class="kv"><span>账号创建时间</span><span class="v">' +
+      (UI.account && UI.account.created_at ? new Date(UI.account.created_at).toLocaleDateString("zh-CN") : "—") +
+      "</span></div>" +
       "</div>";
 
     html += '<div class="section-title">工具</div><div class="list">' +
@@ -1085,11 +1096,13 @@
       '<button class="list-row" data-action="seed-demo"><div class="grow"><div class="title">载入示例数据</div>' +
       '<div class="meta">覆盖当前数据，用于体验完整流程</div></div><span class="pill">示例</span></button>' +
       '<button class="list-row" data-action="clear-data"><div class="grow"><div class="title" style="color:var(--bad)">清空所有数据</div>' +
-      '<div class="meta">删除本机全部条目与训练记录</div></div></button>' +
+      '<div class="meta">删除本账号全部条目与训练记录</div></div></button>' +
+      '<button class="list-row" data-action="logout"><div class="grow"><div class="title">退出登录</div>' +
+      '<div class="meta">数据保留在本机，下次登录该账号仍可查看</div></div><span class="pill">退出</span></button>' +
       "</div>";
 
     html += '<div class="section-title">关于</div><div class="card">' +
-      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.1</span></div>' +
+      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.2</span></div>' +
       '<div class="kv"><span>训练原则</span><span class="v">先回忆，后看答案</span></div>' +
       "</div>" +
       '<div class="tiny mt12">本应用所有数据保存在手机浏览器的本地存储中。清除浏览器数据会导致记录丢失，建议定期导出备份。</div>';
@@ -1625,6 +1638,26 @@
         goHome();
         break;
       }
+      case "auth-tab": {
+        UI.authMode = target.dataset.mode;
+        UI.authError = "";
+        renderAuth();
+        break;
+      }
+      case "logout": {
+        if (window.confirm("退出当前账号？数据会保留在本机，重新登录后可见。")) {
+          Auth.logout();
+          UI.account = null;
+          MT.Store.accountId = null;
+          MT.Store.data = null;
+          UI.session = null;
+          UI.recode = null;
+          UI.draft = null;
+          UI.detailId = null;
+          showAuth("login");
+        }
+        break;
+      }
       case "peg-kind": {
         UI.pegKind = target.dataset.kind;
         UI.pegSheet = null;
@@ -1944,8 +1977,153 @@
     }
   });
 
+  // ------------------------------------------------------------------ auth
+  function renderAuth() {
+    const isLogin = UI.authMode === "login";
+    const hasAccounts = Auth.accounts().length > 0;
+
+    let html =
+      '<div class="auth-wrap"><div class="auth-brand">' +
+      '<div class="auth-logo">忆</div>' +
+      '<div class="auth-title">忆迹 MemTrace</div>' +
+      '<div class="auth-sub">先回忆，后看答案</div></div>';
+
+    html +=
+      '<div class="card auth-card">' +
+      '<div class="auth-tabs">' +
+      '<button type="button" class="' + (isLogin ? "active" : "") + '" data-action="auth-tab" data-mode="login">登录</button>' +
+      '<button type="button" class="' + (!isLogin ? "active" : "") + '" data-action="auth-tab" data-mode="register">注册</button>' +
+      "</div>";
+
+    if (UI.authError) {
+      html += '<div class="banner">' + esc(UI.authError) + "</div>";
+    }
+    if (!Auth.supported) {
+      html += '<div class="banner">当前浏览器不支持本地加密，请改用系统浏览器打开。</div>';
+    }
+
+    html +=
+      '<form id="auth-form" autocomplete="off">' +
+      '<div class="field"><label for="auth-username">账号</label>' +
+      '<input class="input" id="auth-username" value="' + esc(UI.authName) + '" placeholder="2~20 个字符，不含空格" autocomplete="username" /></div>' +
+      '<div class="field"><label for="auth-password">密码</label>' +
+      '<input class="input" id="auth-password" type="password" placeholder="至少 6 位" autocomplete="' + (isLogin ? "current-password" : "new-password") + '" /></div>';
+
+    if (!isLogin) {
+      html +=
+        '<div class="field"><label for="auth-confirm">确认密码</label>' +
+        '<input class="input" id="auth-confirm" type="password" placeholder="再输入一次密码" autocomplete="new-password" /></div>';
+    }
+
+    html +=
+      '<button class="btn primary block mt16" type="submit">' +
+      (isLogin ? "登录" : "创建账号并进入") +
+      "</button></form>";
+
+    if (isLogin) {
+      html +=
+        '<div class="tiny mt12">还没有账号？<button type="button" class="link-btn" data-action="auth-tab" data-mode="register">立即注册</button></div>' +
+        '<div class="tiny mt8">忘记密码：本机账号无法找回。可清除浏览器数据后重新注册，但本机数据会一并丢失。</div>';
+    } else {
+      html +=
+        '<div class="tiny mt12">账号只保存在这台设备上，用于隔离你的记忆数据，不会上传。密码经加盐哈希后保存，任何人都无法从本机直接读出。</div>';
+    }
+
+    html += "</div>";
+
+    if (hasAccounts && !isLogin) {
+      html += '<div class="tiny" style="text-align:center">已有账号？<button type="button" class="link-btn" data-action="auth-tab" data-mode="login">去登录</button></div>';
+    }
+
+    html += '<div class="tiny" style="text-align:center;margin-top:18px">本机账号 · 数据不出这台设备</div></div>';
+
+    app.innerHTML = html;
+    app.classList.add("no-tabs");
+  }
+
+  function authValue(id) {
+    const el = document.getElementById(id);
+    return el ? el.value : "";
+  }
+
+  async function doLogin() {
+    const name = authValue("auth-username").trim();
+    const password = authValue("auth-password");
+    UI.authName = name;
+    if (!name || !password) {
+      UI.authError = "请输入账号和密码";
+      renderAuth();
+      return;
+    }
+    try {
+      const account = await Auth.login(name, password);
+      enterAccount(account, false);
+    } catch (err) {
+      UI.authError = err && err.message ? err.message : "登录失败";
+      renderAuth();
+    }
+  }
+
+  async function doRegister() {
+    const name = authValue("auth-username").trim();
+    const password = authValue("auth-password");
+    const confirm = authValue("auth-confirm");
+    UI.authName = name;
+    if (password !== confirm) {
+      UI.authError = "两次输入的密码不一致";
+      renderAuth();
+      return;
+    }
+    try {
+      const account = await Auth.register(name, password);
+      const migrated = MT.Store.migrateLegacy(account.id);
+      enterAccount(account, migrated);
+    } catch (err) {
+      UI.authError = err && err.message ? err.message : "注册失败";
+      renderAuth();
+    }
+  }
+
+  function enterAccount(account, migrated) {
+    UI.account = account;
+    MT.Store.setAccount(account.id);
+    UI.view = "tabs";
+    UI.tab = "home";
+    UI.session = null;
+    UI.recode = null;
+    UI.draft = null;
+    UI.done = null;
+    UI.detailId = null;
+    UI.authError = "";
+    render();
+    if (migrated) {
+      toast("已把本机原有数据迁入该账号");
+    }
+  }
+
+  function showAuth(mode) {
+    UI.authMode = mode || (Auth.accounts().length ? "login" : "register");
+    UI.authError = "";
+    renderAuth();
+  }
+
+  app.addEventListener("submit", function (event) {
+    if (event.target && event.target.id === "auth-form") {
+      event.preventDefault();
+      if (UI.authMode === "login") doLogin();
+      else doRegister();
+    }
+  });
+
   // ------------------------------------------------------------------ boot
-  MT.Store.load();
+  function boot() {
+    const account = Auth.current();
+    if (account) {
+      enterAccount(account, false);
+    } else {
+      showAuth();
+    }
+  }
 
   if ("serviceWorker" in navigator) {
     const secure = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -1956,5 +2134,5 @@
     }
   }
 
-  render();
+  boot();
 })();

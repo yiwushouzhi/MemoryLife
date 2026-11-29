@@ -337,6 +337,31 @@
 
   const Store = {
     data: null,
+    accountId: null,
+
+    storageKey() {
+      return this.accountId ? STORAGE_KEY + "." + this.accountId : STORAGE_KEY;
+    },
+
+    setAccount(accountId) {
+      this.accountId = accountId || null;
+      return this.load();
+    },
+
+    // 老版本（无账号）数据迁入首个账号
+    migrateLegacy(accountId) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.items)) return false;
+        localStorage.setItem(STORAGE_KEY + "." + accountId, raw);
+        localStorage.removeItem(STORAGE_KEY);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    },
 
     normalize(parsed) {
       const data = Object.assign(blankData(), parsed);
@@ -356,7 +381,7 @@
 
     load() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(this.storageKey());
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.items)) {
@@ -373,7 +398,7 @@
 
     save() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+        localStorage.setItem(this.storageKey(), JSON.stringify(this.data));
         this.saveFailed = false;
         return true;
       } catch (err) {
@@ -525,7 +550,7 @@
     },
 
     reset() {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(this.storageKey());
       this.data = blankData();
       this.save();
     },
