@@ -17,6 +17,8 @@
     done: null,
     pegKind: "scene",
     pegSheet: null,
+    tplSheet: null,
+    matSheet: false,
     courseId: null,
     account: null,
     authMode: "login",
@@ -261,6 +263,10 @@
     }
 
     html += '<div class="section-title">工具</div><div class="list">' +
+      '<button class="list-row" data-action="open-templates">' +
+      '<span class="badge" style="background:#F9F0E4;color:#B07A45">模</span>' +
+      '<div class="grow"><div class="title">素材模板</div><div class="meta">常用素材组合一键套用</div></div>' +
+      '<span class="pill">' + (MT.Store.data.templates || []).length + " 个</span></button>" +
       '<button class="list-row" data-action="open-view" data-view="pegs">' +
       '<span class="badge" style="background:#F0EDFE;color:#8B7BEF">桩</span>' +
       '<div class="grow"><div class="title">地点桩库</div><div class="meta">场景桩与序列桩，绑定真实空间</div></div>' +
@@ -296,14 +302,53 @@
     return {
       step: 0,
       type: null,
+      name: "",
       form: {},
       steps: [{ text: "", purpose: "" }],
       clues: [""],
       photos: [],
+      selected: [],
+      customFields: [],
+      templateId: null,
       group: null,
       peg: null,
       queue: "long",
     };
+  }
+
+  function namePlaceholder(type) {
+    const map = {
+      person: "王海涛",
+      event: "与 A 厂确认交付",
+      number: "A 厂首批订单量",
+      process: "设备进水故障排查",
+      space: "城东工厂接待路线",
+      object: "三号包装机",
+    };
+    return map[type] || "给这条记忆起个名字";
+  }
+
+  function baseMaterials(type) {
+    return (MT.FORM_FIELDS[type] || []).filter(function (field) {
+      return field.key !== "title" && field.key !== "name";
+    });
+  }
+
+  function materialCatalog(draft) {
+    return baseMaterials(draft.type).concat(draft.customFields || []);
+  }
+
+  function selectedMaterials(draft) {
+    const catalog = materialCatalog(draft);
+    return catalog.filter(function (field) {
+      return draft.selected.indexOf(field.key) >= 0;
+    });
+  }
+
+  function defaultSelected(type) {
+    return baseMaterials(type).map(function (field) {
+      return field.key;
+    });
   }
 
   function wizardView() {
@@ -354,37 +399,58 @@
     } else if (d.step === 1) {
       html += '<h2 class="section-title" style="margin-top:10px">录入' + esc(meta.label) + "素材</h2>";
       html += '<div class="card">';
-      MT.FORM_FIELDS[d.type].forEach(function (field) {
-        const value = d.form[field.key] || "";
-        html +=
-          '<div class="field"><label for="f-' +
-          field.key +
-          '">' +
-          esc(field.label) +
-          (field.required ? '<span class="req">*</span>' : "") +
-          "</label>" +
-          (field.multiline
-            ? '<textarea class="textarea" id="f-' +
-              field.key +
-              '" data-field="' +
-              field.key +
-              '" placeholder="' +
-              esc(field.placeholder) +
-              '">' +
-              esc(value) +
-              "</textarea>"
-            : '<input class="input" id="f-' +
-              field.key +
-              '" data-field="' +
-              field.key +
-              '" value="' +
-              esc(value) +
-              '" placeholder="' +
-              esc(field.placeholder) +
-              '" />') +
-          (field.hint ? '<div class="hint">' + esc(field.hint) + "</div>" : "") +
-          "</div>";
-      });
+      html += '<div class="card"><div class="field" style="margin:0"><label for="item-name">条目名称<span class="req">*</span></label>' +
+        '<input class="input" id="item-name" data-item-name value="' + esc(d.name || "") +
+        '" placeholder="例如：' + esc(namePlaceholder(d.type)) + '" />' +
+        '<div class="hint">先定名称，也就是回忆的终点；接下来只选这次要记的素材。</div></div></div>';
+
+      const tpls = MT.Store.templates(d.type);
+      html += '<div class="card mt12"><div class="row"><div class="grow" style="font-weight:700">从模板开始</div>' +
+        '<button class="link-btn" data-action="open-templates">管理模板</button></div>' +
+        '<div class="tiny mt8">模板是一组预设素材，套用后只显示模板里的素材项。</div>';
+      if (tpls.length) {
+        html += '<div class="chips mt12">' + tpls.map(function (tpl) {
+          return '<button class="chip' + (d.templateId === tpl.id ? " selected" : "") +
+            '" data-action="apply-template" data-id="' + tpl.id + '">' + esc(tpl.name) + "</button>";
+        }).join("") + "</div>";
+      } else {
+        html += '<div class="banner info mt12">还没有模板。选好素材后，点下方「保存为模板」即可复用。</div>';
+      }
+      html += "</div>";
+
+      const catalog = materialCatalog(d);
+      html += '<div class="card mt12"><div style="font-weight:700">选择素材</div>' +
+        '<div class="tiny mt8">只勾选这次需要记的内容；未勾选的素材不会出现在答案里。</div>' +
+        '<div class="chips mt12">' + catalog.map(function (field) {
+          const on = d.selected.indexOf(field.key) >= 0;
+          return '<button class="chip' + (on ? " selected" : "") + '" data-action="toggle-material" data-key="' +
+            esc(field.key) + '">' + (on ? "✓ " : "+ ") + esc(field.label) + "</button>";
+        }).join("") + "</div>" +
+        '<div class="row mt12"><button class="btn soft" data-action="add-custom-material">+ 自定义素材</button>' +
+        '<button class="btn" data-action="save-template">保存为模板</button></div></div>';
+
+      const fields = selectedMaterials(d);
+      if (fields.length) {
+        html += '<div class="card mt12">';
+        fields.forEach(function (field) {
+          const value = d.form[field.key] || "";
+          html +=
+            '<div class="field"><div class="row" style="justify-content:space-between"><label for="f-' +
+            field.key + '">' + esc(field.label) + "</label>" +
+            '<button class="icon-btn" data-action="remove-material" data-key="' + esc(field.key) +
+            '" aria-label="移除素材">' + icon("close") + "</button></div>" +
+            (field.multiline
+              ? '<textarea class="textarea" id="f-' + field.key + '" data-field="' + esc(field.key) +
+                '" placeholder="' + esc(field.placeholder) + '">' + esc(value) + "</textarea>"
+              : '<input class="input" id="f-' + field.key + '" data-field="' + esc(field.key) +
+                '" value="' + esc(value) + '" placeholder="' + esc(field.placeholder) + '" />') +
+            (field.hint ? '<div class="hint">' + esc(field.hint) + "</div>" : "") +
+            "</div>";
+        });
+        html += "</div>";
+      } else {
+        html += '<div class="card mt12"><div class="tiny">还没有选择素材。至少勾选一项，才能记录这条记忆的答案内容。</div></div>';
+      }
 
       if (d.type === "process") {
         html += '<div class="divider"></div><div style="font-weight:700">步骤列表<span class="req" style="color:var(--bad)">*</span></div>';
@@ -502,7 +568,7 @@
           "</div></button>";
       });
 
-      const title = d.type === "person" ? d.form.name : d.form.title;
+      const title = d.name;
       html +=
         '<div class="card mt16"><div style="font-weight:700">保存前确认</div>' +
         '<div class="kv"><span>标题</span><span class="v">' +
@@ -511,6 +577,9 @@
         '<div class="kv"><span>分类</span><span class="v">' +
         esc(meta.label) +
         "</span></div>" +
+        '<div class="kv"><span>素材</span><span class="v">' +
+        selectedMaterials(d).length +
+        " 项</span></div>" +
         '<div class="kv"><span>提取线索</span><span class="v">' +
         d.clues.filter(function (c) {
           return c.trim();
@@ -536,7 +605,7 @@
         : '<button class="btn primary" data-action="new-next">下一步</button>';
     html += "</div>";
 
-    return html;
+    return html + (UI.tplSheet ? tplSheetView() : "") + (UI.matSheet ? matSheetView() : "");
   }
 
   function validateStep(step) {
@@ -545,9 +614,7 @@
       return d.type ? "" : "请先选择记忆分类";
     }
     if (step === 1) {
-      if (d.type === "person" && !(d.form.name || "").trim()) return "请填写姓名";
-      if (d.type !== "person" && !(d.form.title || "").trim()) return "请填写标题";
-      if (d.type === "number" && !(d.form.value || "").trim()) return "请填写数字内容";
+      if (!(d.name || "").trim()) return "请填写条目名称";
       if (d.type === "process") {
         const valid = d.steps.some(function (s) {
           return (s.text || "").trim();
@@ -566,14 +633,20 @@
 
   function saveItem() {
     const d = UI.draft;
-    const title = d.type === "person" ? (d.form.name || "").trim() : (d.form.title || "").trim();
+    const title = (d.name || "").trim();
     const clues = d.clues.map(function (c) {
       return c.trim();
     }).filter(Boolean);
 
     if (!title) {
       UI.draft.step = 1;
-      UI.newError = "标题不能为空，请回到「录入素材」补全后再保存";
+      UI.newError = "条目名称不能为空，请回到「录入素材」补全后再保存";
+      render();
+      return;
+    }
+    if (!selectedMaterials(d).length) {
+      UI.draft.step = 1;
+      UI.newError = "请至少选择一项素材，否则这条记忆没有可回忆的答案内容。";
       render();
       return;
     }
@@ -584,7 +657,14 @@
       return;
     }
 
-    const details = Object.assign({}, d.form);
+    const details = {};
+    selectedMaterials(d).forEach(function (field) {
+      const value = d.form[field.key];
+      if (value != null && String(value).trim()) {
+        details[field.key] = value;
+      }
+    });
+    if (d.type === "person") details.name = title;
     if (d.type === "process") {
       details.steps = d.steps.filter(function (s) {
         return (s.text || "").trim();
@@ -834,6 +914,101 @@
       '<button class="btn primary block mt16" data-action="save-peg-point" data-group="' + sheet.groupId + '">添加桩点</button></div></div>';
   }
 
+  function copyField(field) {
+    return {
+      key: field.key,
+      label: field.label,
+      placeholder: field.placeholder || "",
+      hint: field.hint || "",
+      multiline: !!field.multiline,
+      custom: !!field.custom,
+    };
+  }
+
+  function tplSheetView() {
+    const sheet = UI.tplSheet;
+    if (!sheet) return "";
+    const editing = sheet.mode === "edit";
+    const catalog = baseMaterials(sheet.type).concat(
+      sheet.fields.filter(function (field) {
+        return field.custom;
+      })
+    );
+
+    let html =
+      '<div class="sheet-mask"><div class="sheet"><div class="sheet-head"><div class="grow">' +
+      '<div style="font-weight:700;font-size:18px">' + (editing ? "编辑模板" : "保存为模板") + "</div>" +
+      '<div class="tiny">' + esc(T[sheet.type].label) + " · " + sheet.fields.length + " 项素材</div></div>" +
+      '<button class="icon-btn" data-action="close-tpl-sheet" aria-label="关闭">' + icon("close") + "</button></div>" +
+      '<div class="field"><label>模板名称</label><input class="input" id="tpl-name" value="' + esc(sheet.name || "") +
+      '" placeholder="例如：客户速记 / 设备档案" /></div>';
+
+    if (editing) {
+      html += '<div class="tiny">勾选要保留的素材，可随时修改。</div><div class="chips mt12">' +
+        catalog.map(function (field) {
+          const on = sheet.fields.some(function (f) {
+            return f.key === field.key;
+          });
+          return '<button class="chip' + (on ? " selected" : "") + '" data-action="tpl-toggle-field" data-key="' +
+            esc(field.key) + '">' + (on ? "✓ " : "+ ") + esc(field.label) + "</button>";
+        }).join("") + "</div>" +
+        '<div class="row mt12"><input class="input" id="tpl-cf" placeholder="自定义素材名称，如：保养记录" />' +
+        '<button class="btn soft" style="flex:none;white-space:nowrap" data-action="tpl-add-custom">添加</button></div>';
+    } else {
+      html += '<div class="tiny">将保存以下素材组合：</div><div class="chips mt12">' +
+        sheet.fields.map(function (field) {
+          return '<span class="chip selected">' + esc(field.label) + "</span>";
+        }).join("") + "</div>";
+    }
+
+    html += '<button class="btn primary block mt16" data-action="save-tpl-sheet">保存模板</button></div></div>';
+    return html;
+  }
+
+  function matSheetView() {
+    return '<div class="sheet-mask"><div class="sheet">' +
+      '<div class="sheet-head"><div class="grow"><div style="font-weight:700;font-size:18px">自定义素材</div>' +
+      '<div class="tiny">给这次要记的内容加一个字段名</div></div>' +
+      '<button class="icon-btn" data-action="close-mat-sheet" aria-label="关闭">' + icon("close") + "</button></div>" +
+      '<div class="field"><label>素材名称</label><input class="input" id="cf-label" placeholder="例如：保养记录 / 投诉记录" /></div>' +
+      '<div class="field"><label>填写提示（可选）</label><input class="input" id="cf-hint" placeholder="例如：上次保养时间与更换的耗材" /></div>' +
+      '<button class="btn primary block mt16" data-action="save-custom-material">添加素材</button></div></div>';
+  }
+
+  function templatesView() {
+    const list = MT.Store.templates();
+    let html = topbar(
+      "素材模板",
+      list.length ? "共 " + list.length + " 个模板，可随时修改" : "把常用素材组合存成模板",
+      '<button class="icon-btn" data-action="templates-new" aria-label="新建模板">+</button>',
+      '<button class="icon-btn" data-action="templates-back" aria-label="返回">' + icon("back") + "</button>"
+    );
+    html += '<div class="main">';
+
+    if (!list.length) {
+      html += '<div class="card empty"><div class="mark" style="background:#F9F0E4;color:#B07A45">模</div>' +
+        "<h3>还没有模板</h3><p>新建条目时选好素材，点「保存为模板」，之后就能一键套用。</p>" +
+        '<div class="actions"><button class="btn primary" data-action="templates-back">去新建条目</button></div></div>';
+    } else {
+      list.forEach(function (tpl) {
+        html += '<div class="card mt12"><div class="row">' + badge(tpl.type) +
+          '<div class="grow"><div style="font-weight:700">' + esc(tpl.name) + "</div>" +
+          '<div class="tiny">' + esc(T[tpl.type] ? T[tpl.type].label : tpl.type) + " · " + tpl.fields.length + " 项素材</div></div>" +
+          '<button class="icon-btn" data-action="delete-template" data-id="' + tpl.id + '" aria-label="删除模板">' + icon("close") + "</button></div>" +
+          '<div class="chips mt12">' + tpl.fields.map(function (field) {
+            return '<span class="chip">' + esc(field.label) + "</span>";
+          }).join("") + "</div>" +
+          '<div class="row mt12"><button class="btn soft grow" data-action="edit-template" data-id="' + tpl.id + '">修改模板</button>' +
+          '<button class="btn grow" data-action="new-from-template" data-id="' + tpl.id + '">用模板新建</button></div></div>';
+      });
+    }
+
+    html += '<div class="tiny mt16">修改模板不会影响已经保存的记忆条目；它只决定以后新建时默认带哪些素材。</div>';
+    html += "</div>";
+    if (UI.tplSheet) html += tplSheetView();
+    return html;
+  }
+
   // ------------------------------------------------------------------ insights
   function dimensionSeries() {
     const dims = MT.DIMENSIONS;
@@ -1080,6 +1255,8 @@
       "</div>";
 
     html += '<div class="section-title">工具</div><div class="list">' +
+      '<button class="list-row" data-action="open-templates"><div class="grow"><div class="title">素材模板</div>' +
+      '<div class="meta">保存常用素材组合，新建时一键套用</div></div><span class="pill">' + (data.templates || []).length + " 个</span></button>" +
       '<button class="list-row" data-action="open-view" data-view="pegs"><div class="grow"><div class="title">地点桩库</div>' +
       '<div class="meta">场景桩与序列桩管理</div></div><span class="pill">' + data.pegGroups.length + " 组</span></button>" +
       '<button class="list-row" data-action="open-view" data-view="insights"><div class="grow"><div class="title">能力诊断</div>' +
@@ -1104,7 +1281,7 @@
       "</div>";
 
     html += '<div class="section-title">关于</div><div class="card">' +
-      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.4</span></div>' +
+      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.5</span></div>' +
       '<div class="kv"><span>训练原则</span><span class="v">先回忆，后看答案</span></div>' +
       "</div>" +
       '<div class="tiny mt12">本应用所有数据保存在手机浏览器的本地存储中。清除浏览器数据会导致记录丢失，建议定期导出备份。</div>';
@@ -1429,7 +1606,48 @@
   }
 
   // ------------------------------------------------------------------ render
+  // 任何会修改 DOM input/textarea 值但不触发 input 事件的场景（IME composition、
+  // 浏览器 autofill、脚本直接 .value=）都会让闭包内状态与真实 DOM 不一致。
+  // render 之前先把 DOM 当前值灌回状态，避免 innerHTML 重建时出现"回退"。
+  function syncDomToDraft() {
+    if (UI.draft) {
+      document.querySelectorAll("input[data-field], textarea[data-field]").forEach(function (el) {
+        UI.draft.form[el.dataset.field] = el.value;
+      });
+      const nameEl = document.getElementById("item-name");
+      if (nameEl && nameEl.dataset.itemName != null) {
+        UI.draft.name = nameEl.value;
+      }
+      document.querySelectorAll("[data-clue]").forEach(function (el) {
+        UI.draft.clues[Number(el.dataset.clue)] = el.value;
+      });
+      document.querySelectorAll("[data-step-text]").forEach(function (el) {
+        UI.draft.steps[Number(el.dataset.stepText)].text = el.value;
+      });
+      document.querySelectorAll("[data-step-purpose]").forEach(function (el) {
+        UI.draft.steps[Number(el.dataset.stepPurpose)].purpose = el.value;
+      });
+    }
+    if (UI.recode) {
+      document.querySelectorAll("[data-recode]").forEach(function (el) {
+        UI.recode[el.dataset.recode] = el.value;
+      });
+      document.querySelectorAll("[data-recode-clue]").forEach(function (el) {
+        UI.recode.clues[Number(el.dataset.recodeClue)] = el.value;
+      });
+    }
+    if (UI.session && UI.session.current) {
+      const ans = document.getElementById("answer-input");
+      if (ans) UI.session.current.answer = ans.value;
+    }
+    if (UI.tplSheet) {
+      const tn = document.getElementById("tpl-name");
+      if (tn) UI.tplSheet.name = tn.value;
+    }
+  }
+
   function render() {
+    syncDomToDraft();
     let html = "";
     let withTabs = true;
 
@@ -1462,6 +1680,9 @@
     } else if (UI.view === "courses") {
       html = coursesView();
       withTabs = false;
+    } else if (UI.view === "templates") {
+      html = templatesView();
+      withTabs = false;
     }
 
     app.innerHTML = html;
@@ -1490,6 +1711,10 @@
 
     if (el.dataset.field != null && UI.draft) {
       UI.draft.form[el.dataset.field] = el.value;
+    } else if (el.dataset.itemName != null && UI.draft) {
+      UI.draft.name = el.value;
+    } else if (el.id === "tpl-name" && UI.tplSheet) {
+      UI.tplSheet.name = el.value;
     } else if (el.dataset.clue != null && UI.draft) {
       UI.draft.clues[Number(el.dataset.clue)] = el.value;
     } else if (el.dataset.stepText != null && UI.draft) {
@@ -1611,6 +1836,9 @@
           UI.draft.steps = [{ text: "", purpose: "" }];
           UI.draft.clues = [""];
           UI.draft.photos = [];
+          UI.draft.customFields = [];
+          UI.draft.selected = defaultSelected(type);
+          UI.draft.templateId = null;
           UI.draft.group = null;
           UI.draft.peg = null;
         }
@@ -1627,6 +1855,226 @@
       case "remove-photo": {
         UI.draft.photos.splice(Number(target.dataset.index), 1);
         render();
+        break;
+      }
+      case "toggle-material": {
+        const key = target.dataset.key;
+        const index = UI.draft.selected.indexOf(key);
+        if (index >= 0) UI.draft.selected.splice(index, 1);
+        else UI.draft.selected.push(key);
+        UI.draft.templateId = null;
+        render();
+        break;
+      }
+      case "remove-material": {
+        const key = target.dataset.key;
+        UI.draft.selected = UI.draft.selected.filter(function (k) {
+          return k !== key;
+        });
+        UI.draft.templateId = null;
+        render();
+        break;
+      }
+      case "add-custom-material": {
+        UI.matSheet = true;
+        render();
+        break;
+      }
+      case "close-mat-sheet": {
+        UI.matSheet = false;
+        render();
+        break;
+      }
+      case "save-custom-material": {
+        const labelEl = document.getElementById("cf-label");
+        const hintEl = document.getElementById("cf-hint");
+        const label = labelEl ? labelEl.value.trim() : "";
+        if (!label) {
+          toast("请填写素材名称");
+          return;
+        }
+        const field = {
+          key: "custom_" + Date.now(),
+          label: label,
+          placeholder: "",
+          hint: hintEl ? hintEl.value.trim() : "",
+          multiline: false,
+          custom: true,
+        };
+        UI.draft.customFields.push(field);
+        UI.draft.selected.push(field.key);
+        UI.draft.templateId = null;
+        UI.matSheet = false;
+        render();
+        toast("已添加自定义素材");
+        break;
+      }
+      case "save-template": {
+        if (!selectedMaterials(UI.draft).length) {
+          toast("先选择至少一项素材");
+          return;
+        }
+        UI.tplSheet = {
+          mode: "save",
+          type: UI.draft.type,
+          name: "",
+          fields: selectedMaterials(UI.draft).map(copyField),
+        };
+        render();
+        break;
+      }
+      case "close-tpl-sheet": {
+        UI.tplSheet = null;
+        render();
+        break;
+      }
+      case "tpl-toggle-field": {
+        const sheet = UI.tplSheet;
+        if (!sheet) break;
+        const key = target.dataset.key;
+        const existing = sheet.fields.findIndex(function (field) {
+          return field.key === key;
+        });
+        if (existing >= 0) {
+          sheet.fields.splice(existing, 1);
+        } else {
+          const catalog = baseMaterials(sheet.type).concat(
+            sheet.fields.filter(function (field) {
+              return field.custom;
+            })
+          );
+          const field = catalog.find(function (item) {
+            return item.key === key;
+          });
+          if (field) sheet.fields.push(copyField(field));
+        }
+        render();
+        break;
+      }
+      case "tpl-add-custom": {
+        const input = document.getElementById("tpl-cf");
+        const label = input ? input.value.trim() : "";
+        if (!label || !UI.tplSheet) {
+          toast("请填写素材名称");
+          return;
+        }
+        UI.tplSheet.fields.push({
+          key: "custom_" + Date.now(),
+          label: label,
+          placeholder: "",
+          hint: "",
+          multiline: false,
+          custom: true,
+        });
+        render();
+        break;
+      }
+      case "save-tpl-sheet": {
+        const sheet = UI.tplSheet;
+        if (!sheet) break;
+        const nameEl = document.getElementById("tpl-name");
+        const name = (sheet.name || (nameEl ? nameEl.value : "") || "").trim();
+        if (!name) {
+          toast("请填写模板名称");
+          return;
+        }
+        if (!sheet.fields.length) {
+          toast("模板至少需要一项素材");
+          return;
+        }
+        if (sheet.mode === "edit" && sheet.templateId) {
+          MT.Store.updateTemplate(sheet.templateId, { name: name, fields: sheet.fields });
+        } else {
+          MT.Store.createTemplate({ type: sheet.type, name: name, fields: sheet.fields });
+        }
+        UI.tplSheet = null;
+        render();
+        toast("模板已保存");
+        break;
+      }
+      case "apply-template": {
+        const tpl = MT.Store.getTemplate(target.dataset.id);
+        if (!tpl) break;
+        UI.draft.type = tpl.type;
+        UI.draft.selected = tpl.fields.map(function (field) {
+          return field.key;
+        });
+        UI.draft.customFields = tpl.fields
+          .filter(function (field) {
+            return field.custom;
+          })
+          .map(copyField);
+        UI.draft.templateId = tpl.id;
+        if (UI.draft.type !== "person" && UI.draft.type !== "space" && UI.draft.type !== "object") {
+          UI.draft.photos = [];
+        }
+        render();
+        toast("已套用模板：" + tpl.name);
+        break;
+      }
+      case "open-templates": {
+        UI.tplSheet = null;
+        UI.view = "templates";
+        render();
+        break;
+      }
+      case "templates-back": {
+        if (UI.draft && UI.draft.type) {
+          UI.view = "tabs";
+          UI.tab = "new";
+          render();
+        } else {
+          goHome();
+        }
+        break;
+      }
+      case "templates-new": {
+        UI.tplSheet = null;
+        UI.draft = newDraft();
+        UI.view = "tabs";
+        UI.tab = "new";
+        render();
+        break;
+      }
+      case "edit-template": {
+        const tpl = MT.Store.getTemplate(target.dataset.id);
+        if (!tpl) break;
+        UI.tplSheet = {
+          mode: "edit",
+          templateId: tpl.id,
+          type: tpl.type,
+          name: tpl.name,
+          fields: tpl.fields.map(copyField),
+        };
+        render();
+        break;
+      }
+      case "new-from-template": {
+        const tpl = MT.Store.getTemplate(target.dataset.id);
+        if (!tpl) break;
+        UI.draft = newDraft();
+        UI.draft.type = tpl.type;
+        UI.draft.selected = tpl.fields.map(function (field) {
+          return field.key;
+        });
+        UI.draft.customFields = tpl.fields
+          .filter(function (field) {
+            return field.custom;
+          })
+          .map(copyField);
+        UI.draft.templateId = tpl.id;
+        UI.draft.step = 1;
+        UI.view = "tabs";
+        UI.tab = "new";
+        render();
+        break;
+      }
+      case "delete-template": {
+        if (window.confirm("删除这个模板？已保存的记忆条目不受影响。")) {
+          MT.Store.deleteTemplate(Number(target.dataset.id));
+          render();
+          toast("模板已删除");
+        }
         break;
       }
       case "open-view": {

@@ -349,6 +349,7 @@
       pegGroups: [],
       pegs: [],
       courses: [],
+      templates: [],
       settings: { short_rounds: 3, multiplier: 1.0 },
       nextId: 1,
     };
@@ -390,11 +391,41 @@
       data.pegGroups = Array.isArray(parsed.pegGroups) ? parsed.pegGroups : [];
       data.pegs = Array.isArray(parsed.pegs) ? parsed.pegs : [];
       data.courses = Array.isArray(parsed.courses) ? parsed.courses : [];
+      data.templates = (Array.isArray(parsed.templates) ? parsed.templates : [])
+        .filter(function (tpl) {
+          return tpl && tpl.type && Array.isArray(tpl.fields);
+        })
+        .map(function (tpl) {
+          return {
+            id: Number(tpl.id) || 0,
+            type: tpl.type,
+            name: String(tpl.name || "未命名模板"),
+            fields: tpl.fields
+              .filter(function (f) {
+                return f && f.key;
+              })
+              .map(function (f) {
+                return {
+                  key: String(f.key),
+                  label: String(f.label || f.key),
+                  placeholder: String(f.placeholder || ""),
+                  hint: String(f.hint || ""),
+                  multiline: !!f.multiline,
+                  custom: !!f.custom,
+                };
+              }),
+            created_at: tpl.created_at || new Date().toISOString(),
+            updated_at: tpl.updated_at || tpl.created_at || new Date().toISOString(),
+          };
+        });
       data.settings = Object.assign({ short_rounds: 3, multiplier: 1.0 }, parsed.settings || {});
       const maxId = data.items.reduce(function (max, item) {
         return Math.max(max, Number(item.id) || 0);
       }, 0);
-      data.nextId = Math.max(Number(parsed.nextId) || 1, maxId + 1);
+      const maxTemplateId = data.templates.reduce(function (max, tpl) {
+        return Math.max(max, Number(tpl.id) || 0);
+      }, 0);
+      data.nextId = Math.max(Number(parsed.nextId) || 1, maxId + 1, maxTemplateId + 1);
       return data;
     },
 
@@ -554,6 +585,50 @@
       }
     },
 
+    // ---------------------------------------------------------- 素材模板
+    templates(type) {
+      const list = this.data.templates || [];
+      return (type ? list.filter(function (tpl) { return tpl.type === type; }) : list).slice();
+    },
+
+    getTemplate(id) {
+      return (this.data.templates || []).find(function (tpl) {
+        return tpl.id === Number(id);
+      }) || null;
+    },
+
+    createTemplate(payload) {
+      const now = new Date().toISOString();
+      const tpl = {
+        id: this.data.nextId++,
+        type: payload.type,
+        name: String(payload.name || "").trim() || "未命名模板",
+        fields: payload.fields || [],
+        created_at: now,
+        updated_at: now,
+      };
+      this.data.templates.push(tpl);
+      this.save();
+      return tpl;
+    },
+
+    updateTemplate(id, payload) {
+      const tpl = this.getTemplate(id);
+      if (!tpl) return null;
+      if (payload.name != null) tpl.name = String(payload.name).trim() || tpl.name;
+      if (Array.isArray(payload.fields)) tpl.fields = payload.fields;
+      tpl.updated_at = new Date().toISOString();
+      this.save();
+      return tpl;
+    },
+
+    deleteTemplate(id) {
+      this.data.templates = (this.data.templates || []).filter(function (tpl) {
+        return tpl.id !== Number(id);
+      });
+      this.save();
+    },
+
     addReview(review) {
       const row = Object.assign({ id: this.data.reviews.length + 1, ts: new Date().toISOString() }, review);
       this.data.reviews.push(row);
@@ -595,6 +670,7 @@
             return Object.assign({}, r);
           }),
           courses: data.courses,
+          templates: data.templates || [],
           settings: data.settings,
         },
         null,
@@ -675,6 +751,7 @@
         pegGroups: pegGroups,
         pegs: pegs,
         courses: courses,
+        templates: Array.isArray(src.templates) ? src.templates : [],
         settings: settings,
         nextId: maxId + 1,
       });
@@ -684,6 +761,7 @@
         reviews: this.data.reviews.length,
         pegGroups: this.data.pegGroups.length,
         courses: this.data.courses.length,
+        templates: this.data.templates.length,
       };
     },
 
@@ -1088,6 +1166,37 @@
         });
       }
     });
+
+    // 素材模板示例
+    data.templates.push(
+      {
+        id: data.nextId++,
+        type: "person",
+        name: "客户速记",
+        fields: [
+          { key: "features", label: "独有特征", placeholder: "例如：右眉有一道浅疤，说话总先清嗓子", hint: "拒绝通用描述。", multiline: true, custom: false },
+          { key: "job", label: "职业 / 角色", placeholder: "例如：华东区采购经理", hint: "", multiline: false, custom: false },
+          { key: "last_scene", label: "上次见面的场景", placeholder: "例如：城东工厂二层会议室，下午三点", hint: "", multiline: true, custom: false },
+          { key: "preference", label: "对方关心 / 偏好", placeholder: "例如：在意交付周期，爱聊钓鱼", hint: "", multiline: false, custom: false },
+        ],
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+      },
+      {
+        id: data.nextId++,
+        type: "object",
+        name: "设备档案",
+        fields: [
+          { key: "appearance", label: "外观特征", placeholder: "例如：机身右侧有一道黄色划痕", hint: "写独有特征。", multiline: true, custom: false },
+          { key: "place", label: "常见位置", placeholder: "例如：二号车间东侧靠墙", hint: "", multiline: false, custom: false },
+          { key: "usage", label: "用途 / 操作方式", placeholder: "例如：封箱用，先按绿色启动再踩脚踏", hint: "", multiline: true, custom: false },
+          { key: "model", label: "型号 / 编号", placeholder: "例如：FX-300，编号 A-07", hint: "", multiline: false, custom: false },
+          { key: "owner", label: "归属 / 负责人", placeholder: "例如：二车间，操作员老周", hint: "", multiline: false, custom: false },
+        ],
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+      }
+    );
 
     return data;
   }
