@@ -340,9 +340,28 @@
   // ---------------------------------------------------------------------------
   const STORAGE_KEY = "memtrace.mobile.v1";
 
+  // 记忆方法
+  const METHODS = [
+    { key: "none", label: "未设置", desc: "还没有指定记忆方法" },
+    { key: "scene", label: "场景桩", desc: "把内容挂到真实空间里的固定位置" },
+    { key: "sequence", label: "序列桩", desc: "按顺序挂到一条路线或一串桩点" },
+    { key: "story", label: "故事串联", desc: "把多个条目编成一个连贯的小故事" },
+    { key: "rhyme", label: "谐音口诀", desc: "用谐音、押韵或口诀压缩记忆" },
+    { key: "image", label: "图像联想", desc: "把抽象内容转成夸张具体的画面" },
+    { key: "chunk", label: "分块记忆", desc: "切成 3~5 个小组，逐块攻破" },
+    { key: "custom", label: "自定义方法", desc: "自己命名并写清做法" },
+  ];
+
+  function defaultMethod() {
+    return { type: "none", custom: "", peg_group_id: null, peg_id: null, note: "" };
+  }
+
   function blankData() {
     return {
-      version: 1,
+      version: 2,
+      topics: [],
+      entries: [],
+      templateCategories: [],
       items: [],
       reviews: [],
       recodes: [],
@@ -353,6 +372,118 @@
       settings: { short_rounds: 3, multiplier: 1.0 },
       nextId: 1,
     };
+  }
+
+  function normalizeMethod(raw) {
+    const m = Object.assign(defaultMethod(), raw || {});
+    if (!METHODS.some(function (x) { return x.key === m.type; })) m.type = "none";
+    m.custom = String(m.custom || "");
+    m.note = String(m.note || "");
+    m.peg_group_id = m.peg_group_id == null ? null : Number(m.peg_group_id);
+    m.peg_id = m.peg_id == null ? null : Number(m.peg_id);
+    return m;
+  }
+
+  function normalizeEntry(raw, now) {
+    const entry = {
+      id: Number(raw.id) || 0,
+      topic_id: Number(raw.topic_id) || 0,
+      key: String(raw.key || "custom_" + Math.random().toString(36).slice(2, 7)),
+      label: String(raw.label || raw.key || "条目"),
+      content: String(raw.content == null ? "" : raw.content),
+      custom: !!raw.custom,
+      marked: raw.marked === true,
+      method: normalizeMethod(raw.method),
+      status: raw.status === "reference" || raw.status === "archived" ? raw.status : raw.status === "training" ? "training" : "new",
+      due_at: raw.due_at || null,
+      interval_days: Number(raw.interval_days) || 0,
+      ease: Number(raw.ease) || 2.5,
+      reps: Number(raw.reps) || 0,
+      lapses: Number(raw.lapses) || 0,
+      created_at: raw.created_at || now,
+      updated_at: raw.updated_at || raw.created_at || now,
+    };
+    return entry;
+  }
+
+  // 旧版 items（一个条目 = 一张记忆卡）迁移为「主题 + 条目」
+  function migrateItems(data, parsed) {
+    const items = Array.isArray(parsed.items) ? parsed.items : [];
+    if (!items.length) return;
+    const now = new Date().toISOString();
+    items.forEach(function (it) {
+      const type = TYPES[it.type] ? it.type : "event";
+      const topic = {
+        id: data.nextId++,
+        type: type,
+        name: String(it.title || "未命名主题"),
+        clues: Array.isArray(it.clues) ? it.clues.slice() : [],
+        created_at: it.created_at || now,
+        updated_at: it.updated_at || it.created_at || now,
+      };
+      data.topics.push(topic);
+      const fields = FORM_FIELDS[type] || [];
+      const details = it.details || {};
+      const used = fields.filter(function (f) {
+        return String(details[f.key] == null ? "" : details[f.key]).trim() !== "";
+      });
+      const list = used.length ? used : fields.slice(0, 1);
+      list.forEach(function (f) {
+        data.entries.push(
+          normalizeEntry(
+            {
+              id: data.nextId++,
+              topic_id: topic.id,
+              key: f.key,
+              label: f.label,
+              content: details[f.key] == null ? "" : details[f.key],
+              custom: !fields.some(function (x) { return x.key === f.key; }),
+              marked: it.status !== "reference",
+              method: { type: it.peg_group_id ? "scene" : "none", peg_group_id: it.peg_group_id, peg_id: it.peg_id },
+              status: it.status,
+              due_at: it.due_at,
+              interval_days: it.interval_days,
+              ease: it.ease,
+              reps: it.reps,
+              lapses: it.lapses,
+              created_at: topic.created_at,
+              updated_at: topic.updated_at,
+            },
+            now
+          )
+        );
+      });
+      if (type === "process" && Array.isArray(details.steps)) {
+        details.steps.forEach(function (step, index) {
+          const text = typeof step === "string" ? step : (step && step.text) || "";
+          if (!String(text).trim()) return;
+          data.entries.push(
+            normalizeEntry(
+              {
+                id: data.nextId++,
+                topic_id: topic.id,
+                key: "step_" + index,
+                label: "第 " + (index + 1) + " 步",
+                content: text,
+                custom: true,
+                marked: it.status !== "reference",
+                method: { type: "sequence", peg_group_id: it.peg_group_id, peg_id: it.peg_id },
+                status: it.status,
+                due_at: it.due_at,
+                interval_days: it.interval_days,
+                ease: it.ease,
+                reps: it.reps,
+                lapses: it.lapses,
+                created_at: topic.created_at,
+                updated_at: topic.updated_at,
+              },
+              now
+            )
+          );
+        });
+      }
+    });
+    data.items = [];
   }
 
   const Store = {
@@ -384,7 +515,33 @@
     },
 
     normalize(parsed) {
+      const now = new Date().toISOString();
       const data = Object.assign(blankData(), parsed);
+      data.topics = (Array.isArray(parsed.topics) ? parsed.topics : [])
+        .filter(function (t) { return t && t.name != null; })
+        .map(function (t) {
+          return {
+            id: Number(t.id) || 0,
+            type: TYPES[t.type] ? t.type : "event",
+            name: String(t.name || "未命名主题"),
+            clues: Array.isArray(t.clues) ? t.clues.map(String) : [],
+            created_at: t.created_at || now,
+            updated_at: t.updated_at || t.created_at || now,
+          };
+        });
+      data.entries = (Array.isArray(parsed.entries) ? parsed.entries : [])
+        .filter(function (e) { return e && e.topic_id; })
+        .map(function (e) { return normalizeEntry(e, now); });
+      data.templateCategories = (Array.isArray(parsed.templateCategories) ? parsed.templateCategories : [])
+        .filter(function (c) { return c && c.name; })
+        .map(function (c) {
+          return {
+            id: Number(c.id) || 0,
+            parent_id: c.parent_id == null ? null : Number(c.parent_id),
+            name: String(c.name),
+            created_at: c.created_at || now,
+          };
+        });
       data.items = Array.isArray(parsed.items) ? parsed.items : [];
       data.reviews = Array.isArray(parsed.reviews) ? parsed.reviews : [];
       data.recodes = Array.isArray(parsed.recodes) ? parsed.recodes : [];
@@ -399,6 +556,7 @@
           return {
             id: Number(tpl.id) || 0,
             type: tpl.type,
+            category_id: tpl.category_id == null ? null : Number(tpl.category_id),
             name: String(tpl.name || "未命名模板"),
             fields: tpl.fields
               .filter(function (f) {
@@ -414,18 +572,31 @@
                   custom: !!f.custom,
                 };
               }),
-            created_at: tpl.created_at || new Date().toISOString(),
-            updated_at: tpl.updated_at || tpl.created_at || new Date().toISOString(),
+            created_at: tpl.created_at || now,
+            updated_at: tpl.updated_at || tpl.created_at || now,
           };
         });
       data.settings = Object.assign({ short_rounds: 3, multiplier: 1.0 }, parsed.settings || {});
-      const maxId = data.items.reduce(function (max, item) {
-        return Math.max(max, Number(item.id) || 0);
-      }, 0);
-      const maxTemplateId = data.templates.reduce(function (max, tpl) {
-        return Math.max(max, Number(tpl.id) || 0);
-      }, 0);
-      data.nextId = Math.max(Number(parsed.nextId) || 1, maxId + 1, maxTemplateId + 1);
+      let maxId = 0;
+      [
+        data.topics,
+        data.entries,
+        data.templates,
+        data.templateCategories,
+        data.pegGroups,
+        data.pegs,
+      ].forEach(function (list) {
+        list.forEach(function (row) {
+          maxId = Math.max(maxId, Number(row.id) || 0);
+        });
+      });
+      data.nextId = Math.max(Number(parsed.nextId) || 1, maxId + 1);
+      migrateItems(data, parsed);
+      data.nextId = Math.max(
+        data.nextId,
+        data.topics.reduce(function (m, t) { return Math.max(m, t.id); }, 0) + 1,
+        data.entries.reduce(function (m, e) { return Math.max(m, e.id); }, 0) + 1
+      );
       return data;
     },
 
@@ -434,8 +605,9 @@
         const raw = localStorage.getItem(this.storageKey());
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.items)) {
+          if (parsed && (Array.isArray(parsed.items) || Array.isArray(parsed.topics))) {
             this.data = this.normalize(parsed);
+            this.save();
             return this.data;
           }
         }
@@ -460,6 +632,183 @@
 
     items() {
       return this.data.items.slice();
+    },
+
+    // ---------------------------------------------------------- 主题 / 条目
+    topics(type) {
+      const list = this.data.topics || [];
+      return (type ? list.filter(function (t) { return t.type === type; }) : list).slice();
+    },
+
+    getTopic(id) {
+      return (this.data.topics || []).find(function (t) { return t.id === Number(id); }) || null;
+    },
+
+    createTopic(payload) {
+      const now = new Date().toISOString();
+      const topic = {
+        id: this.data.nextId++,
+        type: TYPES[payload.type] ? payload.type : "event",
+        name: String(payload.name || "").trim() || "未命名主题",
+        clues: (payload.clues || []).map(function (c) { return String(c).trim(); }).filter(Boolean),
+        created_at: now,
+        updated_at: now,
+      };
+      this.data.topics.push(topic);
+      this.save();
+      return topic;
+    },
+
+    updateTopic(id, patch) {
+      const topic = this.getTopic(id);
+      if (!topic) return null;
+      if (patch.name != null) topic.name = String(patch.name).trim() || topic.name;
+      if (patch.type && TYPES[patch.type]) topic.type = patch.type;
+      topic.updated_at = new Date().toISOString();
+      this.save();
+      return topic;
+    },
+
+    deleteTopic(id) {
+      const tid = Number(id);
+      this.data.topics = this.data.topics.filter(function (t) { return t.id !== tid; });
+      this.data.entries = this.data.entries.filter(function (e) { return e.topic_id !== tid; });
+      this.save();
+    },
+
+    entries(topicId) {
+      const list = this.data.entries || [];
+      return (topicId == null ? list : list.filter(function (e) { return e.topic_id === Number(topicId); })).slice();
+    },
+
+    getEntry(id) {
+      return (this.data.entries || []).find(function (e) { return e.id === Number(id); }) || null;
+    },
+
+    topicOf(entry) {
+      return entry ? this.getTopic(entry.topic_id) : null;
+    },
+
+    createEntry(payload) {
+      const now = new Date().toISOString();
+      const entry = normalizeEntry(
+        Object.assign({}, payload, {
+          id: this.data.nextId++,
+          topic_id: Number(payload.topic_id),
+          created_at: now,
+          updated_at: now,
+        }),
+        now
+      );
+      this.data.entries.push(entry);
+      this.save();
+      return entry;
+    },
+
+    updateEntry(id, patch) {
+      const entry = this.getEntry(id);
+      if (!entry) return null;
+      if (patch.content != null) entry.content = String(patch.content);
+      if (patch.label != null) entry.label = String(patch.label);
+      if (patch.method != null) entry.method = normalizeMethod(patch.method);
+      if (patch.marked != null) {
+        entry.marked = !!patch.marked;
+        if (!entry.marked) {
+          entry.status = "reference";
+        } else {
+          if (entry.status === "reference" || entry.status === "new") entry.status = "training";
+          if (!entry.due_at) entry.due_at = new Date().toISOString();
+        }
+      }
+      Object.keys(patch).forEach(function (k) {
+        if (["content", "label", "method", "marked"].indexOf(k) === -1) entry[k] = patch[k];
+      });
+      entry.updated_at = new Date().toISOString();
+      this.save();
+      return entry;
+    },
+
+    deleteEntry(id) {
+      const eid = Number(id);
+      this.data.entries = this.data.entries.filter(function (e) { return e.id !== eid; });
+      this.save();
+    },
+
+    markedEntries() {
+      return (this.data.entries || []).filter(function (e) {
+        return e.marked && e.status !== "reference";
+      });
+    },
+
+    // ---------------------------------------------------------- 模板分类
+    templateCategories() {
+      return (this.data.templateCategories || []).slice();
+    },
+
+    categoryChildren(parentId) {
+      return (this.data.templateCategories || []).filter(function (c) {
+        const pid = c.parent_id == null ? null : Number(c.parent_id);
+        return pid === (parentId == null ? null : Number(parentId));
+      });
+    },
+
+    getCategory(id) {
+      return (this.data.templateCategories || []).find(function (c) { return c.id === Number(id); }) || null;
+    },
+
+    createCategory(name, parentId) {
+      const category = {
+        id: this.data.nextId++,
+        parent_id: parentId == null || parentId === "" ? null : Number(parentId),
+        name: String(name || "").trim() || "未命名分类",
+        created_at: new Date().toISOString(),
+      };
+      this.data.templateCategories.push(category);
+      this.save();
+      return category;
+    },
+
+    updateCategory(id, patch) {
+      const category = this.getCategory(id);
+      if (!category) return null;
+      if (patch.name != null) category.name = String(patch.name).trim() || category.name;
+      if (patch.parent_id !== undefined) {
+        const pid = patch.parent_id == null || patch.parent_id === "" ? null : Number(patch.parent_id);
+        if (pid !== category.id) category.parent_id = pid;
+      }
+      this.save();
+      return category;
+    },
+
+    deleteCategory(id) {
+      const cid = Number(id);
+      const data = this.data;
+      const collect = [cid];
+      let changed = true;
+      while (changed) {
+        changed = false;
+        data.templateCategories.forEach(function (c) {
+          if (collect.indexOf(Number(c.parent_id)) >= 0 && collect.indexOf(c.id) < 0) {
+            collect.push(c.id);
+            changed = true;
+          }
+        });
+      }
+      data.templateCategories = data.templateCategories.filter(function (c) { return collect.indexOf(c.id) < 0; });
+      data.templates.forEach(function (tpl) {
+        if (collect.indexOf(Number(tpl.category_id)) >= 0) tpl.category_id = null;
+      });
+      this.save();
+    },
+
+    itemCount(topicId) {
+      return this.entries(topicId).length;
+    },
+
+    markedCount(topicId) {
+      return this.entries(topicId).filter(function (e) {
+        return e.marked && e.status !== "reference";
+      }).length;
     },
 
     getItem(id) {
@@ -542,10 +891,10 @@
       const gid = Number(id);
       this.data.pegs = this.data.pegs.filter((peg) => peg.group_id !== gid);
       this.data.pegGroups = this.data.pegGroups.filter((group) => group.id !== gid);
-      this.data.items.forEach((item) => {
-        if (item.peg_group_id === gid) {
-          item.peg_group_id = null;
-          item.peg_id = null;
+      (this.data.entries || []).forEach((entry) => {
+        if (entry.method && entry.method.peg_group_id === gid) {
+          entry.method.peg_group_id = null;
+          entry.method.peg_id = null;
         }
       });
       this.save();
@@ -567,14 +916,16 @@
     deletePeg(id) {
       const pid = Number(id);
       this.data.pegs = this.data.pegs.filter((peg) => peg.id !== pid);
-      this.data.items.forEach((item) => {
-        if (item.peg_id === pid) item.peg_id = null;
+      (this.data.entries || []).forEach((entry) => {
+        if (entry.method && entry.method.peg_id === pid) entry.method.peg_id = null;
       });
       this.save();
     },
 
     groupBindCount(groupId) {
-      return this.data.items.filter((item) => item.peg_group_id === Number(groupId)).length;
+      return (this.data.entries || []).filter(function (entry) {
+        return entry.method && entry.method.peg_group_id === Number(groupId);
+      }).length;
     },
 
     // ---------------------------------------------------------- 微课
@@ -601,7 +952,8 @@
       const now = new Date().toISOString();
       const tpl = {
         id: this.data.nextId++,
-        type: payload.type,
+        type: TYPES[payload.type] ? payload.type : "event",
+        category_id: payload.category_id == null ? null : Number(payload.category_id),
         name: String(payload.name || "").trim() || "未命名模板",
         fields: payload.fields || [],
         created_at: now,
@@ -616,6 +968,10 @@
       const tpl = this.getTemplate(id);
       if (!tpl) return null;
       if (payload.name != null) tpl.name = String(payload.name).trim() || tpl.name;
+      if (payload.type && TYPES[payload.type]) tpl.type = payload.type;
+      if (payload.category_id !== undefined) {
+        tpl.category_id = payload.category_id == null ? null : Number(payload.category_id);
+      }
       if (Array.isArray(payload.fields)) tpl.fields = payload.fields;
       tpl.updated_at = new Date().toISOString();
       this.save();
@@ -656,10 +1012,13 @@
         {
           app: "MemTrace",
           format: "memtrace-json",
-          format_version: 2,
+          format_version: 3,
           exported_from: "mobile",
           exported_at: new Date().toISOString(),
-          version: 1,
+          version: 2,
+          topics: data.topics || [],
+          entries: data.entries || [],
+          templateCategories: data.templateCategories || [],
           items: data.items.map(function (it) {
             return Object.assign({ summary: "" }, it);
           }),
@@ -684,10 +1043,13 @@
         throw new Error("文件格式不正确");
       }
       // 兼容旧版手机备份（直接是 data 对象）和桌面端导出（统一格式）
-      const src = parsed.data && Array.isArray(parsed.data.items) ? parsed.data : parsed;
-      const items = Array.isArray(src.items) ? src.items : null;
-      if (!items) {
-        throw new Error("文件格式不正确：缺少 items");
+      const src = parsed.data && (Array.isArray(parsed.data.items) || Array.isArray(parsed.data.topics))
+        ? parsed.data
+        : parsed;
+      const hasTopics = Array.isArray(src.topics);
+      const items = Array.isArray(src.items) ? src.items : [];
+      if (!hasTopics && !items.length) {
+        throw new Error("文件格式不正确：缺少主题或条目");
       }
 
       const pegGroups = Array.isArray(src.pegGroups) ? src.pegGroups : Array.isArray(src.peg_groups) ? src.peg_groups : [];
@@ -745,6 +1107,9 @@
       }, 0);
 
       this.data = this.normalize({
+        topics: hasTopics ? src.topics : [],
+        entries: Array.isArray(src.entries) ? src.entries : [],
+        templateCategories: Array.isArray(src.templateCategories) ? src.templateCategories : [],
         items: normItems,
         reviews: reviews,
         recodes: recodes,
@@ -757,6 +1122,8 @@
       });
       this.save();
       return {
+        topics: this.data.topics.length,
+        entries: this.data.entries.length,
         items: this.data.items.length,
         reviews: this.data.reviews.length,
         pegGroups: this.data.pegGroups.length,
@@ -770,28 +1137,25 @@
         const s = String(value == null ? "" : value).replace(/"/g, '""');
         return /[",\n\r]/.test(s) ? '"' + s + '"' : s;
       }
-      const rows = [["类型", "标题", "线索", "队列", "状态", "到期时间", "创建时间", "详情"]];
-      this.data.items.forEach(function (it) {
-        const t = TYPES[it.type];
-        const label = (t && t.label) || it.type;
-        const details = it.details && typeof it.details === "object" ? it.details : {};
-        const parts = [];
-        Object.keys(details).forEach(function (k) {
-          if (k === "photos") return;
-          const v = details[k];
-          if (v === "" || v == null) return;
-          parts.push(k + ":" + (Array.isArray(v) ? v.join("；") : v));
+      const rows = [["主题类型", "主题", "条目", "内容", "记忆方法", "状态", "到期时间", "创建时间"]];
+      (this.data.topics || []).forEach(function (topic) {
+        const meta = TYPES[topic.type];
+        const entries = (Store.data.entries || []).filter(function (e) {
+          return e.topic_id === topic.id;
         });
-        rows.push([
-          label,
-          it.title || "",
-          (it.clues || []).join("；"),
-          it.queue || "",
-          it.status || "",
-          it.due_at || "",
-          it.created_at || "",
-          parts.join(" | "),
-        ]);
+        entries.forEach(function (e) {
+          const method = METHODS.find(function (m) { return m.key === e.method.type; });
+          rows.push([
+            (meta && meta.label) || topic.type,
+            topic.name,
+            e.label,
+            e.content,
+            method ? method.label : "",
+            e.status || "",
+            e.due_at || "",
+            e.created_at || "",
+          ]);
+        });
       });
       return "\uFEFF" + rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n");
     },
@@ -874,11 +1238,56 @@
     return scheduleLong(item, rating, s.multiplier);
   }
 
+  function scheduleEntry(entry, rating) {
+    const s = Store.data.settings || {};
+    return scheduleLong(entry, rating, s.multiplier);
+  }
+
   function dueItems() {
     const now = Date.now();
     return Store.items()
       .filter((item) => item.status === "training" && item.due_at && Date.parse(item.due_at) <= now)
       .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
+  }
+
+  // 到期条目：已标记、已进入训练且到期的条目
+  function dueEntries() {
+    const now = Date.now();
+    return (Store.data.entries || [])
+      .filter(function (e) {
+        return e.marked && e.status === "training" && e.due_at && Date.parse(e.due_at) <= now;
+      })
+      .sort(function (a, b) {
+        return Date.parse(a.due_at) - Date.parse(b.due_at);
+      });
+  }
+
+  function methodLabel(entry) {
+    const m = entry && entry.method ? entry.method : defaultMethod();
+    if (m.type === "custom") return m.custom || "自定义方法";
+    const found = METHODS.find(function (x) { return x.key === m.type; });
+    return found ? found.label : "未设置";
+  }
+
+  function methodHint(entry) {
+    if (!entry) return "";
+    const m = entry.method || defaultMethod();
+    const topic = Store.getTopic(entry.topic_id);
+    const pieces = [];
+    if (m.type === "scene" || m.type === "sequence") {
+      const group = m.peg_group_id != null ? Store.getGroup(m.peg_group_id) : null;
+      const peg = m.peg_id != null ? Store.getPeg(m.peg_id) : null;
+      if (group) pieces.push((m.type === "scene" ? "场景桩" : "序列桩") + "：" + group.name);
+      if (peg) pieces.push("桩点：" + peg.label + (peg.description ? "（" + peg.description + "）" : ""));
+    } else if (m.type !== "none" && m.type !== "custom") {
+      pieces.push(methodLabel(entry));
+    } else if (m.type === "custom" && m.custom) {
+      pieces.push(m.custom);
+    }
+    if (m.note) pieces.push(m.note);
+    if (!pieces.length && topic && topic.clues.length) pieces.push("线索：" + topic.clues[0]);
+    if (!pieces.length) pieces.push("先回忆，再核对答案");
+    return pieces.join(" · ");
   }
 
   function formatDue(iso) {
@@ -1202,7 +1611,7 @@
   }
 
   function seedDemo() {
-    Store.data = demoPayload();
+    Store.data = Store.normalize(demoPayload());
     Store.save();
   }
 
@@ -1213,6 +1622,7 @@
     QUEUE_OPTIONS: QUEUE_OPTIONS,
     ERROR_TAGS: ERROR_TAGS,
     RATING_LABELS: RATING_LABELS,
+    METHODS: METHODS,
     COURSES: COURSES,
     DIMENSIONS: [
       { key: "person", label: "人物记忆", color: "#5B8DEF" },
@@ -1222,7 +1632,12 @@
     ],
     Store: Store,
     schedule: schedule,
+    scheduleEntry: scheduleEntry,
     dueItems: dueItems,
+    dueEntries: dueEntries,
+    methodLabel: methodLabel,
+    methodHint: methodHint,
+    defaultMethod: defaultMethod,
     formatDue: formatDue,
     answerBlocks: answerBlocks,
     summaryText: summaryText,
