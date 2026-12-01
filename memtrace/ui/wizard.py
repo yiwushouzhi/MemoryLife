@@ -379,7 +379,7 @@ class WizardPage(QWidget):
     def _render_type(self) -> None:
         self.content.addWidget(label("这条信息属于哪一类？", "h2"))
         self.content.addWidget(
-            label("分类决定训练方式：人物与数字走线索闪卡，事件走时间线，流程走推演，路线可绑定场景桩漫游。", "muted", wrap=True)
+            label("分类决定训练方式：人物、物体与数字走线索闪卡，事件走时间线，流程走推演，路线与物体可绑定场景桩漫游。", "muted", wrap=True)
         )
         grid_widget = QWidget()
         grid = QGridLayout(grid_widget)
@@ -491,12 +491,16 @@ class WizardPage(QWidget):
             self.steps_editor.set_steps(self.state["steps"] or [{"text": "", "purpose": ""}])
             card.layout.addWidget(self.steps_editor)
 
-        if key in ("person", "space"):
+        if key in ("person", "space", "object"):
             card.layout.addWidget(divider())
             if key == "person":
                 card.layout.addWidget(label("人脸照片（可选）", "h3"))
                 card.layout.addWidget(label("照片仅保存在本机，会作为训练时的现实线索使用。", "tiny"))
                 self.photo_picker = PhotoPicker(self.service, "＋ 添加人脸照片（本地存储）")
+            elif key == "object":
+                card.layout.addWidget(label("实物照片（可选）", "h3"))
+                card.layout.addWidget(label("照片仅保存在本机，用于建立更真实的物体线索。", "tiny"))
+                self.photo_picker = PhotoPicker(self.service, "＋ 添加实物照片（本地存储）")
             else:
                 card.layout.addWidget(label("实景照片（可选）", "h3"))
                 card.layout.addWidget(label("照片仅保存在本机，用于建立更真实的空间线索。", "tiny"))
@@ -704,6 +708,9 @@ class WizardPage(QWidget):
             return " → ".join(s["text"] for s in self.state["steps"])[:160]
         if key == "space":
             return (form.get("landmarks") or "")[:160]
+        if key == "object":
+            parts = [form.get("appearance", ""), form.get("place", ""), form.get("model", "")]
+            return " · ".join(p for p in parts if p)[:120] or form.get("title", "")
         return ""
 
     def _goto_step_with_error(self, step: int, message: str) -> None:
@@ -727,7 +734,7 @@ class WizardPage(QWidget):
         details = dict(form)
         if key == "process":
             details["steps"] = self.state["steps"]
-        if key in ("person", "space"):
+        if key in ("person", "space", "object"):
             details["photos"] = self.state["photos"]
         summary = self._build_summary_text()
         clues = self.state["clues"]

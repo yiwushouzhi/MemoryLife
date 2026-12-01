@@ -158,6 +158,23 @@ def seed_demo(svc: Service) -> None:
     )
 
     svc.create_item(
+        type="object",
+        title="三号包装机",
+        summary="机身右侧黄色划痕；二号车间东侧靠墙，灭火器旁边；FX-300",
+        details={
+            "title": "三号包装机",
+            "appearance": "机身右侧一道黄色划痕，启动按钮标签磨掉一半",
+            "place": "二号车间东侧靠墙，灭火器旁边",
+            "usage": "封箱用，先按绿色启动，再踩脚踏",
+            "model": "FX-300，编号 A-07",
+            "owner": "二车间，操作员老周",
+            "note": "每月 15 号保养，换耗材要登记",
+        },
+        clues=["黄色划痕", "灭火器旁边的机器", "先绿键再脚踏", "FX-300"],
+        queue="long",
+    )
+
+    svc.create_item(
         type="person",
         title="供应商通讯录（备查）",
         summary="各供应商对接人与电话，仅存档",

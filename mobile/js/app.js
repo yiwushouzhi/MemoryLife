@@ -413,9 +413,9 @@
         html += '<button class="btn soft block mt12" data-action="add-step">+ 添加步骤</button>';
       }
 
-      if (d.type === "person" || d.type === "space") {
-        html += '<div class="divider"></div><div style="font-weight:700">' +
-          (d.type === "person" ? "人脸照片（可选）" : "实景照片（可选）") + "</div>";
+      if (d.type === "person" || d.type === "space" || d.type === "object") {
+        const photoLabel = d.type === "person" ? "人脸照片（可选）" : d.type === "object" ? "实物照片（可选）" : "实景照片（可选）";
+        html += '<div class="divider"></div><div style="font-weight:700">' + photoLabel + "</div>";
         html += '<div class="hint">照片只保存在本机，训练时会作为现实线索先出现。</div>';
         if (d.photos.length) {
           html += '<div class="photo-grid">';
@@ -467,7 +467,7 @@
       const groups = MT.Store.groups(pegKind);
       html += '<div class="card mt12"><div style="font-weight:700">绑定地点桩</div>' +
         '<div class="tiny mt8">' +
-        (pegKind === "sequence" ? "流程建议绑定序列桩，顺序固定更适合推演。" : "人物、事件与路线建议绑定真实场景桩。") +
+        (pegKind === "sequence" ? "流程建议绑定序列桩，顺序固定更适合推演。" : "人物、事件、物体与路线建议绑定真实场景桩。") +
         "</div>";
       if (!groups.length) {
         html += '<div class="banner info mt12">还没有' + (pegKind === "sequence" ? "序列桩" : "场景桩") +
@@ -590,7 +590,7 @@
         return (s.text || "").trim();
       });
     }
-    if ((d.type === "person" || d.type === "space") && d.photos.length) {
+    if ((d.type === "person" || d.type === "space" || d.type === "object") && d.photos.length) {
       details.photos = d.photos.slice();
     }
 
@@ -1104,7 +1104,7 @@
       "</div>";
 
     html += '<div class="section-title">关于</div><div class="card">' +
-      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.3</span></div>' +
+      '<div class="kv"><span>版本</span><span class="v">忆迹 MemTrace 移动版 V1.4</span></div>' +
       '<div class="kv"><span>训练原则</span><span class="v">先回忆，后看答案</span></div>' +
       "</div>" +
       '<div class="tiny mt12">本应用所有数据保存在手机浏览器的本地存储中。清除浏览器数据会导致记录丢失，建议定期导出备份。</div>';

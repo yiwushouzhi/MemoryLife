@@ -4,7 +4,7 @@
   // ---------------------------------------------------------------------------
   // 静态内容（与桌面端 content.py 保持一致）
   // ---------------------------------------------------------------------------
-  const TYPE_ORDER = ["person", "event", "number", "process", "space"];
+  const TYPE_ORDER = ["person", "event", "number", "process", "space", "object"];
 
   const TYPES = {
     person: {
@@ -57,6 +57,16 @@
       answerLabel: "路线",
       clues: ["入口方向", "沿途地标", "转折点", "终点参照物"],
     },
+    object: {
+      label: "物体",
+      badge: "物",
+      color: "#B07A45",
+      soft: "#F9F0E4",
+      sub: "物品 · 设备 · 外观",
+      question: "根据线索回忆：这个物体是什么样、放在哪？",
+      answerLabel: "物体特征",
+      clues: ["外观独有特征（颜色 / 磨损 / 贴标）", "平时放在哪", "用途或操作方式", "型号 / 编号", "与它相关的人或事件"],
+    },
   };
 
   const FORM_FIELDS = {
@@ -93,6 +103,15 @@
       { key: "title", label: "路线名称", placeholder: "例如：城东工厂客户接待路线", hint: "", multiline: false, required: true },
       { key: "landmarks", label: "沿途地标", placeholder: "例如：南门 → 1 号仓 → 装卸区 → 货梯 → 3 层质检室", hint: "按经过顺序描述，转折点越具体越好。", multiline: true, required: false },
       { key: "route_note", label: "补充说明", placeholder: "例如：货梯需要门禁卡，质检室在走廊尽头右转第二间", hint: "", multiline: false, required: false },
+    ],
+    object: [
+      { key: "title", label: "物体名称", placeholder: "例如：三号包装机", hint: "名称是回忆的终点，线索应指向它。", multiline: false, required: true },
+      { key: "appearance", label: "外观特征", placeholder: "例如：机身右侧有一道黄色划痕，按钮标签被磨掉一半", hint: "写独有特征，拒绝“白色机器”“铁柜子”这类通用描述。", multiline: true, required: false },
+      { key: "place", label: "常见位置", placeholder: "例如：二号车间东侧靠墙，灭火器旁边", hint: "真实位置会成为日后最有效的提取线索。", multiline: false, required: false },
+      { key: "usage", label: "用途 / 操作方式", placeholder: "例如：封箱用，先按绿色启动再踩脚踏", hint: "", multiline: true, required: false },
+      { key: "model", label: "型号 / 编号", placeholder: "例如：FX-300，编号 A-07", hint: "", multiline: false, required: false },
+      { key: "owner", label: "归属 / 负责人", placeholder: "例如：二车间，操作员老周", hint: "", multiline: false, required: false },
+      { key: "note", label: "补充说明", placeholder: "例如：每月 15 号保养，换耗材要登记", hint: "", multiline: false, required: false },
     ],
   };
 
@@ -949,6 +968,21 @@
         },
         clues: ["银色山形胸针", "语速很快"],
       },
+      {
+        type: "object",
+        title: "三号包装机",
+        queue: "long",
+        details: {
+          title: "三号包装机",
+          appearance: "机身右侧一道黄色划痕，启动按钮标签磨掉一半",
+          place: "二号车间东侧靠墙，灭火器旁边",
+          usage: "封箱用，先按绿色启动，再踩脚踏",
+          model: "FX-300，编号 A-07",
+          owner: "二车间，操作员老周",
+          note: "每月 15 号保养，换耗材要登记",
+        },
+        clues: ["黄色划痕", "灭火器旁边的机器", "先绿键再脚踏"],
+      },
     ];
 
     const data = blankData();
@@ -1003,6 +1037,7 @@
       [groups[1].id, pegs[7].id],
       [groups[0].id, null],
       [groups[2].id, pegs[8].id],
+      [groups[0].id, null],
     ];
 
     items.forEach((payload, index) => {

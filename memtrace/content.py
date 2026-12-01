@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-TYPE_ORDER = ["person", "event", "number", "process", "space"]
+TYPE_ORDER = ["person", "event", "number", "process", "space", "object"]
 
 TYPES = {
     "person": {
@@ -55,6 +55,16 @@ TYPES = {
         "answer_label": "路线",
         "clues": ["入口方向", "沿途地标", "转折点", "终点参照物"],
     },
+    "object": {
+        "label": "物体",
+        "badge": "物",
+        "color": "#B07A45",
+        "soft": "#F9F0E4",
+        "sub": "物品 · 设备 · 外观",
+        "question": "根据线索回忆：这个物体是什么样、放在哪？",
+        "answer_label": "物体特征",
+        "clues": ["外观独有特征（颜色 / 磨损 / 贴标）", "平时放在哪", "用途或操作方式", "型号 / 编号", "与它相关的人或事件"],
+    },
 }
 
 # 录入向导第 2 步的表单字段
@@ -92,6 +102,15 @@ FORM_FIELDS = {
         ("title", "路线名称", "例如：城东工厂客户接待路线", "", False, True),
         ("landmarks", "沿途地标", "例如：南门 → 1 号仓 → 装卸区 → 货梯 → 3 层质检室", "按经过顺序描述，转折点越具体越好。", True, False),
         ("route_note", "补充说明", "例如：货梯需要门禁卡，质检室在走廊尽头右转第二间", "", False, False),
+    ],
+    "object": [
+        ("title", "物体名称", "例如：三号包装机", "名称是回忆的终点，线索应指向它。", False, True),
+        ("appearance", "外观特征", "例如：机身右侧有一道黄色划痕，按钮标签被磨掉一半", "写独有特征，拒绝“白色机器”“铁柜子”这类通用描述。", True, False),
+        ("place", "常见位置", "例如：二号车间东侧靠墙，灭火器旁边", "真实位置会成为日后最有效的提取线索。", False, False),
+        ("usage", "用途 / 操作方式", "例如：封箱用，先按绿色启动再踩脚踏", "", True, False),
+        ("model", "型号 / 编号", "例如：FX-300，编号 A-07", "", False, False),
+        ("owner", "归属 / 负责人", "例如：二车间，操作员老周", "", False, False),
+        ("note", "补充说明", "例如：每月 15 号保养，换耗材要登记", "", False, False),
     ],
 }
 
@@ -136,8 +155,8 @@ MODES = [
     {
         "key": "flash",
         "title": "线索闪卡",
-        "desc": "随机抽取一条真实线索提问，先回忆再核对，适合人物与零散数字。",
-        "types": ["person", "number"],
+        "desc": "随机抽取一条真实线索提问，先回忆再核对，适合人物、物体与零散数字。",
+        "types": ["person", "number", "object"],
     },
     {
         "key": "timeline",
@@ -149,7 +168,7 @@ MODES = [
         "key": "roam",
         "title": "场景桩漫游",
         "desc": "沿桩点依次回忆绑定信息，把线索放回真实空间。",
-        "types": ["person", "event", "space"],
+        "types": ["person", "event", "space", "object"],
     },
     {
         "key": "process",
@@ -161,7 +180,7 @@ MODES = [
         "key": "mixed",
         "title": "混合交错测验",
         "desc": "不同类型条目交错出题，更接近现实中混杂信息的提取。",
-        "types": ["person", "event", "number", "process", "space"],
+        "types": ["person", "event", "number", "process", "space", "object"],
     },
 ]
 
