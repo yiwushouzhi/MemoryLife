@@ -1210,9 +1210,6 @@
         UI.entryId = null;
         render({ skipEntryContent: true });
         break;
-      case "save-entry":
-        saveEntryContent(false);
-        break;
       case "prev-entry":
         prevEntry();
         break;
@@ -1701,8 +1698,21 @@
   if ("serviceWorker" in navigator) {
     const secure = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
     if (secure) {
+      // 页面已有 SW 控制时，若新 SW 接管则自动刷新一次，保证更新立刻生效
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (!hadController || reloading) return;
+        reloading = true;
+        location.reload();
+      });
       window.addEventListener("load", function () {
-        navigator.serviceWorker.register("./sw.js").catch(function () {});
+        navigator.serviceWorker
+          .register("./sw.js")
+          .then(function (reg) {
+            if (reg && reg.update) reg.update().catch(function () {});
+          })
+          .catch(function () {});
       });
     }
   }
