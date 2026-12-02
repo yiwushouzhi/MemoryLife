@@ -13,7 +13,7 @@
     draft: null,
     session: null,
     sheet: null,
-    entryContent: "",
+    entryDraft: {}, // { [entryId]: content } —— 按条目隔离的草稿缓存，单一事实源
     newError: "",
     courseId: null,
     account: null,
@@ -272,16 +272,26 @@
     const topic = entry ? MT.Store.getTopic(entry.topic_id) : null;
     if (!entry || !topic) return topicView();
 
+    const list = topicEntries(entry.topic_id);
+    const index = list.findIndex(function (e) { return e.id === entry.id; });
+    const hasPrev = index > 0;
+    const hasNext = index >= 0 && index < list.length - 1;
+
+    // 草稿优先，回退到 Store 里已存的 content
+    const draftContent = UI.entryDraft[entry.id] ?? entry.content ?? "";
+
     let html = topbar(topic.name, "填写条目内容", "", backBtn("entry-back"));
     html += '<div class="main">';
     html +=
       '<div class="card"><div class="tiny">条目</div><div style="font-size:21px;font-weight:800;letter-spacing:-.01em;margin:2px 0 12px">' +
       esc(entry.label) + "</div>" +
-      '<textarea class="textarea" id="entry-content" data-entry-content style="min-height:150px" placeholder="写下这条的内容，越具体越好">' + esc(UI.entryContent) + "</textarea></div>";
-    html +=
-      '<div class="row mt16"><button class="btn primary grow" data-action="save-entry">保存</button>' +
-      '<button class="btn soft grow" data-action="next-entry">下一条</button></div>';
-    html += '<div class="tiny mt12" style="text-align:center;opacity:.6">保存后可直接进入下一条；随时可以回来修改。</div>';
+      '<textarea class="textarea" id="entry-content" data-entry-content style="min-height:150px" placeholder="写下这条的内容，越具体越好">' + esc(draftContent) + "</textarea></div>";
+    html += '<div class="row mt16">';
+    if (hasPrev) html += '<button class="btn ghost grow" data-action="prev-entry">上一条</button>';
+    else html += '<button class="btn ghost grow" disabled style="opacity:.35;cursor:not-allowed">已是第一条</button>';
+    if (hasNext) html += '<button class="btn primary grow" data-action="next-entry">下一条</button>';
+    else html += '<button class="btn primary grow" data-action="entry-back">完成</button>';
+    html += "</div>";
     html += "</div>";
     return html;
   }
@@ -746,15 +756,14 @@
   }
 
   // ------------------------------------------------------------------ 渲染
-  // syncDom 唯一事实源：MT.Store 里 entry.content；UI.entryContent 只是草稿镜像。
-  // 默认只处理"当前视图属于同一个 entryId"的 DOM，防止旧 DOM 反向污染新条目。
+  // syncDom 把当前 DOM 的 textarea 值写回 entryDraft + Store。
   // 传入 skipEntryContent 时，完全跳过 entry-content 同步（主动切条目场景）。
   function syncDom(opts) {
     const skipEntry = !!(opts && opts.skipEntryContent);
     if (!skipEntry && UI.view === "entry" && UI.entryId != null) {
       const entryBox = document.getElementById("entry-content");
-      if (entryBox && entryBox.value !== UI.entryContent) {
-        UI.entryContent = entryBox.value;
+      if (entryBox && entryBox.value !== (UI.entryDraft[UI.entryId] ?? "")) {
+        UI.entryDraft[UI.entryId] = entryBox.value;
         MT.Store.updateEntry(UI.entryId, { content: entryBox.value });
       }
     }
@@ -897,14 +906,13 @@
   }
 
   function openEntry(id) {
-    // 先保证当前正在编辑的那条内容落库，再切到目标条目 —— 切条目一律 skipEntryContent，
-    // 因为 render 还没重建 DOM，旧 textarea 还活着，它属于"即将被离开的旧条目"，
-    // 不能反向污染新条目的 UI.entryContent。
+    // 先保证当前正在编辑的那条内容落库（写回 entryDraft + Store），再切到目标条目。
+    // 切条目一律 skipEntryContent：render 还没重建 DOM，旧 textarea 还活着，
+    // 它属于"即将被离开的旧条目"，不能反向污染新条目的草稿。
     saveEntryContent(true);
     const entry = MT.Store.getEntry(id);
     if (!entry) return;
     UI.entryId = entry.id;
-    UI.entryContent = entry.content || "";
     UI.view = "entry";
     render({ skipEntryContent: true });
   }
@@ -913,9 +921,9 @@
     const entry = MT.Store.getEntry(UI.entryId);
     if (!entry) return false;
     const box = document.getElementById("entry-content");
-    const value = box ? box.value : UI.entryContent;
+    const value = box ? box.value : (UI.entryDraft[UI.entryId] ?? entry.content ?? "");
+    UI.entryDraft[UI.entryId] = value;
     MT.Store.updateEntry(entry.id, { content: value });
-    UI.entryContent = value;
     if (!silent) toast("已保存");
     return true;
   }
@@ -928,14 +936,26 @@
     const index = list.findIndex(function (e) { return e.id === entry.id; });
     if (index < 0 || index >= list.length - 1) {
       toast("已是最后一条");
-      UI.view = "topic";
-      UI.entryId = null;
-      render({ skipEntryContent: true });
       return;
     }
     const next = list[index + 1];
     UI.entryId = next.id;
-    UI.entryContent = next.content || "";
+    window.scrollTo(0, 0);
+    render({ skipEntryContent: true });
+  }
+
+  function prevEntry() {
+    saveEntryContent(true);
+    const entry = MT.Store.getEntry(UI.entryId);
+    if (!entry) return;
+    const list = topicEntries(entry.topic_id);
+    const index = list.findIndex(function (e) { return e.id === entry.id; });
+    if (index <= 0) {
+      toast("已是第一条");
+      return;
+    }
+    const prev = list[index - 1];
+    UI.entryId = prev.id;
     window.scrollTo(0, 0);
     render({ skipEntryContent: true });
   }
@@ -1020,7 +1040,7 @@
     const el = event.target;
     if (!el) return;
     if (el.id === "entry-content") {
-      UI.entryContent = el.value;
+      UI.entryDraft[UI.entryId] = el.value;
     } else if (el.id === "answer-input" && UI.session && UI.session.current) {
       UI.session.current.answer = el.value;
     } else if (el.id === "topic-name" && UI.draft) {
@@ -1188,11 +1208,13 @@
         saveEntryContent(true);
         UI.view = "topic";
         UI.entryId = null;
-        UI.entryContent = "";
         render({ skipEntryContent: true });
         break;
       case "save-entry":
         saveEntryContent(false);
+        break;
+      case "prev-entry":
+        prevEntry();
         break;
       case "next-entry":
         nextEntry();
