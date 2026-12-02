@@ -746,9 +746,18 @@
   }
 
   // ------------------------------------------------------------------ 渲染
-  function syncDom() {
-    const entryBox = document.getElementById("entry-content");
-    if (entryBox) UI.entryContent = entryBox.value;
+  // syncDom 唯一事实源：MT.Store 里 entry.content；UI.entryContent 只是草稿镜像。
+  // 默认只处理"当前视图属于同一个 entryId"的 DOM，防止旧 DOM 反向污染新条目。
+  // 传入 skipEntryContent 时，完全跳过 entry-content 同步（主动切条目场景）。
+  function syncDom(opts) {
+    const skipEntry = !!(opts && opts.skipEntryContent);
+    if (!skipEntry && UI.view === "entry" && UI.entryId != null) {
+      const entryBox = document.getElementById("entry-content");
+      if (entryBox && entryBox.value !== UI.entryContent) {
+        UI.entryContent = entryBox.value;
+        MT.Store.updateEntry(UI.entryId, { content: entryBox.value });
+      }
+    }
     const answerBox = document.getElementById("answer-input");
     if (answerBox && UI.session && UI.session.current && !UI.session.current.revealed) {
       UI.session.current.answer = answerBox.value;
@@ -781,8 +790,8 @@
     }
   }
 
-  function render() {
-    syncDom();
+  function render(opts) {
+    syncDom(opts);
     let html = "";
     let withTabs = true;
 
@@ -888,12 +897,16 @@
   }
 
   function openEntry(id) {
+    // 先保证当前正在编辑的那条内容落库，再切到目标条目 —— 切条目一律 skipEntryContent，
+    // 因为 render 还没重建 DOM，旧 textarea 还活着，它属于"即将被离开的旧条目"，
+    // 不能反向污染新条目的 UI.entryContent。
+    saveEntryContent(true);
     const entry = MT.Store.getEntry(id);
     if (!entry) return;
     UI.entryId = entry.id;
     UI.entryContent = entry.content || "";
     UI.view = "entry";
-    render();
+    render({ skipEntryContent: true });
   }
 
   function saveEntryContent(silent) {
@@ -917,14 +930,14 @@
       toast("已是最后一条");
       UI.view = "topic";
       UI.entryId = null;
-      render();
+      render({ skipEntryContent: true });
       return;
     }
     const next = list[index + 1];
     UI.entryId = next.id;
     UI.entryContent = next.content || "";
     window.scrollTo(0, 0);
-    render();
+    render({ skipEntryContent: true });
   }
 
   function startSession(mode, ids) {
@@ -1172,9 +1185,11 @@
         openEntry(Number(target.dataset.id));
         break;
       case "entry-back":
+        saveEntryContent(true);
         UI.view = "topic";
         UI.entryId = null;
-        render();
+        UI.entryContent = "";
+        render({ skipEntryContent: true });
         break;
       case "save-entry":
         saveEntryContent(false);
